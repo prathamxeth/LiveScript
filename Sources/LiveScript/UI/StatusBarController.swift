@@ -321,6 +321,7 @@ public final class StatusBarController: NSObject {
     }
 
     @objc private func openOnboarding() {
+        AppSettings.shared.hasCompletedOnboarding = false
         AppSettings.shared.isInOnboardingMode = true
         notchWindowController.setVisibility(true)
     }
