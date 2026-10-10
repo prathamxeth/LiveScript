@@ -4,6 +4,7 @@ import Speech
 import Observation
 import AVFoundation
 import CoreMedia
+import NaturalLanguage
 
 /// Entry in the rolling transcription history
 public struct TranscriptEntry: Identifiable, Sendable {
@@ -35,6 +36,8 @@ public final class TranscriptionManager {
     public var isRunning: Bool = false
     public var statusMessage: String = "Ready"
     public var activeVoiceCommandFeedback: String? = nil
+    public var detectedLanguageName: String? = nil
+    public var detectedLanguageCode: String? = nil
 
     /// The active display text: either real-time translation or raw transcription
     public var effectiveDisplayText: String {
@@ -138,9 +141,12 @@ public final class TranscriptionManager {
             translationTask?.cancel()
             translationTask = Task { @MainActor [weak self] in
                 guard let self = self else { return }
+                let sourceLang = self.detectedLanguageName ?? AppSettings.shared.selectedLanguage.languageName
+                let sourceCode = self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode
                 let translated = await IntelligentTranslationService.shared.translate(
                     text: self.currentTranscript,
-                    sourceLanguage: "English",
+                    sourceLanguage: sourceLang,
+                    sourceCode: sourceCode,
                     targetLanguage: targetName,
                     targetCode: code
                 )
@@ -351,6 +357,20 @@ public final class TranscriptionManager {
         // 1. Spoken input text ALWAYS displays instantly in its native language!
         self.currentTranscript = trimmed
 
+        // Detect language dynamically if speech is coherent
+        if trimmed.count >= 3 {
+            let recognizer = NLLanguageRecognizer()
+            recognizer.processString(trimmed)
+            if let dominant = recognizer.dominantLanguage {
+                let code = dominant.rawValue
+                self.detectedLanguageCode = code
+                let englishLocale = Locale(identifier: "en-US")
+                if let name = englishLocale.localizedString(forLanguageCode: code), !name.isEmpty {
+                    self.detectedLanguageName = name
+                }
+            }
+        }
+
         // 2. Simultaneous streaming translation:
         if AppSettings.shared.isTranslating {
             let targetCode = AppSettings.shared.targetLanguageCode
@@ -365,7 +385,7 @@ public final class TranscriptionManager {
                 }
             }
 
-            // Stage B: High-speed streaming neural translation
+            // Stage B: High-speed streaming neural translation across any language pair
             dispatchIntelligentTranslation(for: trimmed, isFinal: isFinal)
         }
 
@@ -380,7 +400,9 @@ public final class TranscriptionManager {
             return
         }
 
-        let targetLang = AppSettings.shared.targetLanguage?.languageName ?? AppSettings.shared.targetLanguage?.displayName ?? "German"
+        let sourceLang = self.detectedLanguageName ?? AppSettings.shared.selectedLanguage.languageName
+        let sourceCode = self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode
+        let targetLang = AppSettings.shared.targetLanguage?.languageName ?? AppSettings.shared.targetLanguage?.displayName ?? "Japanese"
         let targetCode = AppSettings.shared.targetLanguageCode
 
         translationSequence += 1
@@ -391,7 +413,8 @@ public final class TranscriptionManager {
 
             let translated = await IntelligentTranslationService.shared.translate(
                 text: text,
-                sourceLanguage: "English",
+                sourceLanguage: sourceLang,
+                sourceCode: sourceCode,
                 targetLanguage: targetLang,
                 targetCode: targetCode
             )

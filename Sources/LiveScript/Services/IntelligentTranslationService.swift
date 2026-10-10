@@ -65,25 +65,27 @@ public final class IntelligentTranslationService: Sendable {
         return lower
     }
 
-    /// Translates text into target language with sentence-aware intelligence
+    /// Translates text from any input language into target language with sentence-aware intelligence
     public func translate(
         text: String,
-        sourceLanguage: String = "English",
+        sourceLanguage: String = "auto",
+        sourceCode: String = "auto",
         targetLanguage: String,
         targetCode: String
     ) async -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
 
-        let cacheKey = "\(targetCode)::\(trimmed.lowercased())"
+        let normalizedTarget = normalizeLanguageCode(targetCode)
+        let normalizedSource = (sourceCode.lowercased() == "auto" || sourceCode.isEmpty) ? "auto" : normalizeLanguageCode(sourceCode)
+
+        let cacheKey = "\(normalizedSource)->\(normalizedTarget)::\(trimmed.lowercased())"
         if let cached = translationCache[cacheKey] {
             return cached
         }
 
-        let normalizedTarget = normalizeLanguageCode(targetCode)
-
-        // Tier 1: High-Speed Web Translation (50-80ms, unmetered, fluent neural accuracy)
-        if let webResult = try? await requestFastWebTranslation(text: trimmed, targetCode: normalizedTarget) {
+        // Tier 1: High-Speed Web Translation (50-80ms, unmetered, fluent neural accuracy across any language pair)
+        if let webResult = try? await requestFastWebTranslation(text: trimmed, sourceCode: normalizedSource, targetCode: normalizedTarget) {
             let clean = webResult.trimmingCharacters(in: .whitespacesAndNewlines)
             if !clean.isEmpty && clean.caseInsensitiveCompare(trimmed) != .orderedSame {
                 storeInCache(key: cacheKey, value: clean)
@@ -96,6 +98,7 @@ public final class IntelligentTranslationService: Sendable {
         if !userKey.isEmpty {
             if let geminiResult = try? await requestGeminiTranslation(
                 text: trimmed,
+                sourceLanguage: sourceLanguage,
                 targetLanguage: targetLanguage,
                 apiKey: userKey
             ) {
@@ -123,10 +126,11 @@ public final class IntelligentTranslationService: Sendable {
         translationCache[key] = value
     }
 
-    /// High-Speed Google Web Translation (sub-100ms latency, zero quota exhaustion)
-    private func requestFastWebTranslation(text: String, targetCode: String) async throws -> String {
+    /// High-Speed Google Web Translation (sub-100ms latency, zero quota exhaustion, supports all input languages)
+    private func requestFastWebTranslation(text: String, sourceCode: String = "auto", targetCode: String) async throws -> String {
+        let sl = (sourceCode.lowercased() == "auto" || sourceCode.isEmpty) ? "auto" : normalizeLanguageCode(sourceCode)
         guard let encoded = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=\(targetCode)&dt=t&q=\(encoded)") else {
+              let url = URL(string: "https://translate.googleapis.com/translate_a/single?client=gtx&sl=\(sl)&tl=\(targetCode)&dt=t&q=\(encoded)") else {
             throw URLError(.badURL)
         }
 
@@ -158,6 +162,7 @@ public final class IntelligentTranslationService: Sendable {
 
     private func requestGeminiTranslation(
         text: String,
+        sourceLanguage: String = "auto",
         targetLanguage: String,
         apiKey: String
     ) async throws -> String {
@@ -166,9 +171,10 @@ public final class IntelligentTranslationService: Sendable {
             throw URLError(.badURL)
         }
 
+        let sourcePrompt = (sourceLanguage.lowercased() == "auto" || sourceLanguage.isEmpty) ? "the user's spoken language" : sourceLanguage
         let systemInstruction = """
 You are an expert real-time translation engine for macOS LiveScript.
-Translate the user's spoken utterance accurately, fluently, and naturally into \(targetLanguage).
+Translate the user's spoken utterance accurately from \(sourcePrompt), fluently, and naturally into \(targetLanguage).
 Requirements:
 1. The translation MUST be strictly in \(targetLanguage). Never output English or the input language.
 2. Ensure flawless spelling, correct grammar, and idiomatic phrasing in \(targetLanguage).

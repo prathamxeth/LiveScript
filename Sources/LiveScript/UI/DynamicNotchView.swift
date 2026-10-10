@@ -20,6 +20,7 @@ public struct DynamicNotchView: View {
     // Interactive states
     @State private var isHovered: Bool = false
     @State private var showLanguagePicker: Bool = false
+    @State private var showInputLanguagePicker: Bool = false
     @State private var pulsePhase: Bool = false
     @State private var hoverCollapseTask: Task<Void, Never>? = nil
 
@@ -49,14 +50,14 @@ public struct DynamicNotchView: View {
 
     /// Determines if the HUD is expanded
     private var isExpanded: Bool {
-        isOnboardingActive || isHovered || showLanguagePicker || !transcriptionManager.currentTranscript.isEmpty || transcriptionManager.isSpeaking
+        isOnboardingActive || isHovered || showLanguagePicker || showInputLanguagePicker || !transcriptionManager.currentTranscript.isEmpty || transcriptionManager.isSpeaking
     }
 
     private var targetWidth: CGFloat {
         if isOnboardingActive {
             return 490
         } else if isExpanded {
-            return 530
+            return 540
         } else {
             return hasHardwareNotch ? max(physicalNotchWidth + 240, 440) : 420
         }
@@ -286,6 +287,10 @@ public struct DynamicNotchView: View {
             }
             .padding(.bottom, 2)
 
+            if showInputLanguagePicker {
+                quickInputLanguageDropdownView
+            }
+
             if showLanguagePicker {
                 quickLanguageDropdownView
             }
@@ -405,40 +410,86 @@ public struct DynamicNotchView: View {
         }
     }
 
-    // MARK: - Language Translation Selector (Direct Dropdown Pill)
+    // MARK: - Dual Language Selector (Input Spoken Language ➔ Output Target Language)
     private var languageSelectionPillBar: some View {
-        Button {
-            withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
-                showLanguagePicker.toggle()
+        HStack(spacing: 4) {
+            // 1. Input Spoken Language Pill
+            Button {
+                withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
+                    showInputLanguagePicker.toggle()
+                    if showInputLanguagePicker { showLanguagePicker = false }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(currentInputLanguageFlag)
+                        .font(.system(size: 11))
+                    Text(detectedOrInputLanguageName)
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(primaryInputTextColor)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(secondaryInputTextColor)
+                        .rotationEffect(.degrees(showInputLanguagePicker ? 180 : 0))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4.5)
+                .background(pillBackground)
+                .clipShape(Capsule())
             }
-        } label: {
-            HStack(spacing: 5) {
-                Text(settings.isTranslating ? "\(currentTargetLanguageFlag) \(currentTargetLanguageDisplayName)" : "Original")
-                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(primaryTranslatedTextColor)
+            .buttonStyle(.plain)
 
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(secondaryTranslatedTextColor)
-                    .rotationEffect(.degrees(showLanguagePicker ? 180 : 0))
+            Image(systemName: "arrow.right")
+                .font(.system(size: 7.5, weight: .bold))
+                .foregroundStyle(secondaryInputTextColor.opacity(0.50))
+
+            // 2. Output Target Translation Pill
+            Button {
+                withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
+                    showLanguagePicker.toggle()
+                    if showLanguagePicker { showInputLanguagePicker = false }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(settings.isTranslating ? "\(currentTargetLanguageFlag) \(currentTargetLanguageDisplayName)" : "Original")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(primaryTranslatedTextColor)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(secondaryTranslatedTextColor)
+                        .rotationEffect(.degrees(showLanguagePicker ? 180 : 0))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4.5)
+                .background(pillBackground)
+                .clipShape(Capsule())
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
-            .background(pillBackground)
-            .clipShape(Capsule())
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 
     private var detectedOrInputLanguageName: String {
-        "English"
+        if let detected = transcriptionManager.detectedLanguageName, !detected.isEmpty {
+            return detected
+        }
+        if let match = Self.availableInputLanguages.first(where: { $0.code == settings.selectedLanguageCode }) {
+            return match.name
+        }
+        let clean = settings.selectedLanguage.displayName.components(separatedBy: " (").first ?? settings.selectedLanguage.languageName
+        return clean.isEmpty ? "English" : clean
+    }
+
+    private var currentInputLanguageFlag: String {
+        if let match = Self.availableInputLanguages.first(where: { $0.code == settings.selectedLanguageCode }) {
+            return match.flag
+        }
+        return settings.selectedLanguage.flag
     }
 
     private var currentTargetLanguageDisplayName: String {
         if let name = settings.targetLanguage?.displayName, !name.isEmpty {
             return name
         }
-        if let match = Self.availableLanguages.first(where: { $0.code == settings.targetLanguageCode }) {
+        if let match = Self.availableTargetLanguages.first(where: { $0.code == settings.targetLanguageCode }) {
             return match.name
         }
         return "Japanese"
@@ -448,7 +499,7 @@ public struct DynamicNotchView: View {
         if let flag = settings.targetLanguage?.flag, !flag.isEmpty {
             return flag
         }
-        if let match = Self.availableLanguages.first(where: { $0.code == settings.targetLanguageCode }) {
+        if let match = Self.availableTargetLanguages.first(where: { $0.code == settings.targetLanguageCode }) {
             return match.flag
         }
         return "🇯🇵"
@@ -474,6 +525,10 @@ public struct DynamicNotchView: View {
             return "In ascolto"
         } else if code.hasPrefix("pt") {
             return "Ouvindo"
+        } else if code.hasPrefix("ru") {
+            return "Прослушивание"
+        } else if code.hasPrefix("ar") {
+            return "الاستماع"
         } else {
             return "Listening"
         }
@@ -485,8 +540,24 @@ public struct DynamicNotchView: View {
         let name: String
     }
 
-    private static let availableLanguages: [LangOption] = [
+    private static let availableInputLanguages: [LangOption] = [
+        LangOption(code: "en-US", flag: "🇺🇸", name: "English"),
+        LangOption(code: "es-ES", flag: "🇪🇸", name: "Spanish"),
+        LangOption(code: "fr-FR", flag: "🇫🇷", name: "French"),
+        LangOption(code: "de-DE", flag: "🇩🇪", name: "German"),
+        LangOption(code: "ja-JP", flag: "🇯🇵", name: "Japanese"),
+        LangOption(code: "zh-CN", flag: "🇨🇳", name: "Chinese"),
+        LangOption(code: "hi-IN", flag: "🇮🇳", name: "Hindi"),
+        LangOption(code: "it-IT", flag: "🇮🇹", name: "Italian"),
+        LangOption(code: "ko-KR", flag: "🇰🇷", name: "Korean"),
+        LangOption(code: "pt-BR", flag: "🇧🇷", name: "Portuguese"),
+        LangOption(code: "ru-RU", flag: "🇷🇺", name: "Russian"),
+        LangOption(code: "ar-SA", flag: "🇸🇦", name: "Arabic")
+    ]
+
+    private static let availableTargetLanguages: [LangOption] = [
         LangOption(code: "ja", flag: "🇯🇵", name: "Japanese"),
+        LangOption(code: "en", flag: "🇺🇸", name: "English"),
         LangOption(code: "es", flag: "🇪🇸", name: "Spanish"),
         LangOption(code: "fr", flag: "🇫🇷", name: "French"),
         LangOption(code: "de", flag: "🇩🇪", name: "German"),
@@ -494,14 +565,50 @@ public struct DynamicNotchView: View {
         LangOption(code: "ko", flag: "🇰🇷", name: "Korean"),
         LangOption(code: "hi", flag: "🇮🇳", name: "Hindi"),
         LangOption(code: "it", flag: "🇮🇹", name: "Italian"),
-        LangOption(code: "pt", flag: "🇧🇷", name: "Portuguese")
+        LangOption(code: "pt", flag: "🇧🇷", name: "Portuguese"),
+        LangOption(code: "ru", flag: "🇷🇺", name: "Russian"),
+        LangOption(code: "ar", flag: "🇸🇦", name: "Arabic")
     ]
 
-    // MARK: - Quick Language Dropdown
+    // MARK: - Quick Input Language Dropdown
+    private var quickInputLanguageDropdownView: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Self.availableInputLanguages, id: \.code) { lang in
+                    let isSelected: Bool = (settings.selectedLanguageCode == lang.code)
+
+                    Button {
+                        settings.selectedLanguageCode = lang.code
+                        transcriptionManager.updateLocale(Locale(identifier: lang.code))
+                        withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
+                            showInputLanguagePicker = false
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(lang.flag)
+                                .font(.system(size: 12))
+                            Text(lang.name)
+                                .font(.system(size: 11.5, weight: isSelected ? .bold : .medium, design: .rounded))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4.5)
+                        .background(isSelected ? (isDarkMode ? Color.white.opacity(0.25) : Color.black.opacity(0.18)) : pillBackground)
+                        .foregroundStyle(primaryInputTextColor)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 3)
+        }
+        .frame(height: 35)
+    }
+
+    // MARK: - Quick Target Language Dropdown
     private var quickLanguageDropdownView: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(Self.availableLanguages, id: \.code) { lang in
+                ForEach(Self.availableTargetLanguages, id: \.code) { lang in
                     let isSelected: Bool = (settings.targetLanguageCode == lang.code && settings.isTranslating)
 
                     Button {
@@ -513,11 +620,12 @@ public struct DynamicNotchView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Text(lang.flag)
-                                .font(.system(size: 12.5))
+                                .font(.system(size: 12))
                             Text(lang.name)
-                                .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .rounded))
+                                .font(.system(size: 11.5, weight: isSelected ? .bold : .medium, design: .rounded))
                         }
-                        .padding(.horizontal, 11)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4.5)
                         .background(isSelected ? (isDarkMode ? LiveScriptTheme.Colors.warmWhite3000K.opacity(0.28) : Color(red: 0.42, green: 0.25, blue: 0.10).opacity(0.18)) : pillBackground)
                         .foregroundStyle(isSelected ? primaryTranslatedTextColor : primaryInputTextColor)
                         .clipShape(Capsule())
