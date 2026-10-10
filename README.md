@@ -13,6 +13,7 @@
   [![Zero Cost](https://img.shields.io/badge/Cost-100%25%20Free%20%26%20Unmetered-success?style=flat-square)](#)
 
   <p align="center">
+    <a href="https://prathamxeth.github.io/LiveScript/">Website</a> •
     <a href="#-overview">Overview</a> •
     <a href="#-features">Features</a> •
     <a href="#-hands-free-voice-commands">Commands</a> •
