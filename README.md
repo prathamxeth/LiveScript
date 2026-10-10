@@ -20,8 +20,8 @@
     <a href="#-voice-command-marquee">Voice Commands</a> •
     <a href="#-language-support--auto-detection">Language Support</a> •
     <a href="#-system-architecture">Architecture</a> •
-    <a href="#-quick-start--installation">Quick Start</a> •
-    <a href="#-license">License</a>
+    <a href="#-permissions--privacy">Privacy</a> •
+    <a href="#-distribution--license">Distribution & License</a>
   </p>
 
 </div>
@@ -179,49 +179,9 @@ flowchart TD
 
 ---
 
-## 🚀 Quick Start & Installation
+## 🔒 Permissions & Privacy
 
-### Option 1: One-Click Installer (DMG)
-
-1. Download the latest installer from [Releases](https://github.com/prathamxeth/LiveScript/releases):
-   - **`LiveScript.dmg`** (Universal Binary for Apple Silicon M1/M2/M3/M4 & Intel Macs).
-2. Open `LiveScript.dmg` and drag **LiveScript.app** into your **Applications** folder.
-3. Launch `LiveScript` from Spotlight (`Cmd + Space` ➔ `LiveScript`).
-
----
-
-### Option 2: Build from Source
-
-#### Prerequisites
-- macOS 14.0 (Sonoma) or macOS 15.0+ (Sequoia)
-- Xcode 16.0+ with Command Line Tools
-- Swift 6.0 Toolchain
-
-```bash
-# 1. Clone the repository
-git clone https://github.com/prathamxeth/LiveScript.git
-cd LiveScript
-
-# 2. Compile and package the production application bundle
-chmod +x bundle.sh
-./bundle.sh
-
-# 3. Launch LiveScript
-open /Applications/LiveScript.app
-```
-
-The `./bundle.sh` script automatically:
-1. Compiles the executable in Release mode (`-O -whole-module-optimization`).
-2. Configures `Info.plist` with `LSUIElement = true` and camera notch positioning.
-3. Packages multi-resolution Retina application icons (`AppIcon.icns`).
-4. Signs the bundle with ad-hoc entitlements (`com.apple.security.device.audio-input`).
-5. Generates the distribution `.dmg` and installs directly into `/Applications`.
-
----
-
-## 🔒 Permissions & Privacy Model
-
-LiveScript is engineered from the ground up to respect user privacy:
+LiveScript operates strictly within the native macOS privacy model:
 
 | Permission | Framework | Rationale | Privacy Protection |
 | :--- | :--- | :--- | :--- |
@@ -230,39 +190,13 @@ LiveScript is engineered from the ground up to respect user privacy:
 | **Speech Recognition** | `Speech` (`SFSpeechRecognizer`) | High-speed local on-device transcription | Runs on Apple Neural Engine on-device. No external server tracking. |
 
 > [!IMPORTANT]
-> **No Telemetry, No Analytics, No Storage**: LiveScript does not include third-party tracking SDKs, advertising beacons, or telemetry services. Audio buffers are discarded immediately after transcription.
+> **No Telemetry, No Analytics, No Data Collection**: LiveScript contains zero third-party tracking SDKs, advertising trackers, or telemetry beacons. Audio buffers are discarded immediately after transcription.
 
 ---
 
-## 🛠️ Testing & Resetting Preferences
+## 📄 Distribution & License
 
-To re-run the in-notch 3-step welcome tour at any time:
-- **Via Menu Bar**: Click the LiveScript menu bar icon and select **"Welcome & Onboarding Tour..."**.
-- **Via Terminal**:
-  ```bash
-  defaults write com.antigravity.LiveScript hasCompletedOnboarding_v3 -bool false
-  killall LiveScript && open /Applications/LiveScript.app
-  ```
-
----
-
-## 🤝 Contributing
-
-Contributions are warmly welcomed! To contribute:
-
-1. Fork the repository on GitHub.
-2. Create your feature branch (`git checkout -b feature/amazing-feature`).
-3. Commit your changes (`git commit -m 'feat: add amazing feature'`).
-4. Push to the branch (`git push origin feature/amazing-feature`).
-5. Open a Pull Request with a clear description and testing steps.
-
-Please ensure that your code adheres to Swift concurrency best practices (`@MainActor`, `Sendable`, zero data-race warnings under Swift 6).
-
----
-
-## 📄 License
-
-This project is licensed under the **MIT License**.
+LiveScript is free, open-source software distributed under the terms of the **MIT License**.
 
 ```text
 SPDX-License-Identifier: MIT
@@ -288,10 +222,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-See the full [LICENSE](LICENSE) file for complete legal details.
+See the full [LICENSE](LICENSE) file for complete legal distribution terms.
 
 ---
 
 <div align="center">
-  <sub>Crafted with passion for macOS Dynamic Island design aesthetics.</sub>
+  <sub>LiveScript • Dynamic Island Audio Transcription & Real-Time Neural Translation for macOS</sub>
 </div>
