@@ -371,7 +371,7 @@ public final class TranscriptionManager {
         self.currentTranscript = trimmed
 
         // Detect language dynamically if speech is coherent (Hindi, Spanish, French, German, Japanese, Chinese, etc.)
-        if trimmed.count >= 3 {
+        if trimmed.cou7nt >= 3 {
             let recognizer = NLLanguageRecognizer()
             recognizer.processString(trimmed)
             if let dominant = recognizer.dominantLanguage {

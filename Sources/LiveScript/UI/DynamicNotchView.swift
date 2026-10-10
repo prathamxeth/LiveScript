@@ -70,8 +70,6 @@ public struct DynamicNotchView: View {
     private var contentTopPadding: CGFloat {
         if isOnboardingActive {
             return hasHardwareNotch ? max(physicalNotchHeight, 34) + 12 : 24
-        } else if isExpanded {
-            return hasHardwareNotch ? max(physicalNotchHeight, 34) + 8 : 10
         } else {
             return 4
         }
@@ -300,16 +298,18 @@ public struct DynamicNotchView: View {
                 quickLanguageDropdownView
             }
 
-            // 2. Camera Voice Command Marquee displayed directly below Mac camera (prominently visible)
+            // 2. Camera Voice Command Marquee displayed directly below Mac camera (moved above by 10dp)
             HStack {
                 Spacer()
                 CameraVoiceCommandMarqueeView(
                     transcriptionManager: transcriptionManager,
                     isDarkMode: isDarkMode
                 )
+                .offset(y: -10)
                 Spacer()
             }
-            .padding(.vertical, 2)
+            .padding(.top, -4)
+            .padding(.bottom, -6)
 
             // 3. Input Section: Language Label & High-Contrast Bold Text
             VStack(alignment: .leading, spacing: 4) {

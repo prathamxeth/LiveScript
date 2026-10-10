@@ -5,9 +5,24 @@ import CoreMedia
 /// High-performance speech-to-text and continuous translation engine powered by Google Gemini 3.5 Flash Lite.
 /// Completely non-blocking with NSRecursiveLock, decoupled network dispatches, and an audio FIFO queue
 /// to eliminate deadlocks, freezes, and HTTP 400 errors.
+public struct GeminiLiveResult: Sendable {
+    public let original: String
+    public let language: String
+    public let langCode: String
+    public let translation: String
+
+    public init(original: String, language: String = "", langCode: String = "", translation: String = "") {
+        self.original = original
+        self.language = language
+        self.langCode = langCode
+        self.translation = translation
+    }
+}
+
 public final class GeminiLiveService: @unchecked Sendable {
     // MARK: - Callbacks
     public var onTranscriptUpdate: (@Sendable (_ text: String, _ isFinal: Bool) -> Void)?
+    public var onLiveResultUpdate: (@Sendable (_ result: GeminiLiveResult) -> Void)?
     public var onError: (@Sendable (_ message: String) -> Void)?
     public var onStatusUpdate: (@Sendable (_ status: String) -> Void)?
 
@@ -184,12 +199,25 @@ public final class GeminiLiveService: @unchecked Sendable {
             return
         }
 
-        let systemPrompt: String
-        if targetLang == "Original" || targetLang.lowercased().contains("original") {
-            systemPrompt = "You are a real-time speech transcription system. Automatically detect the spoken language. Output ONLY the verbatim transcribed words with natural capitalization and punctuation. If the speaker commands 'stop', 'pause', 'resume', 'clear', 'quit', or 'exit', output that command directly. Never include thought tags, explanations, timestamps, or conversational filler. Output ONLY the raw transcript. If only silence or unintelligible noise, output nothing."
-        } else {
-            systemPrompt = "You are a real-time speech translation system. Automatically detect the source language spoken in the audio and translate it immediately into \(targetLang). Output ONLY the translated words with natural capitalization and punctuation. If the speaker commands 'stop', 'pause', 'resume', 'clear', 'quit', or 'exit', output that command directly. Never include thought tags, explanations, or conversational filler. Output ONLY the clean translation. If only silence or noise, output nothing."
-        }
+        let effectiveTarget = (targetLang.isEmpty || targetLang == "same") ? "Original" : targetLang
+
+        let systemPrompt = """
+        You are a real-time multilingual speech transcription and translation system.
+        Listen to the audio:
+        1. Automatically identify the spoken language.
+        2. Transcribe the audio VERBATIM in its true authentic native script:
+           - If Hindi is spoken, write strictly in Hindi Devanagari script (e.g. "क्या कर रहे हो?").
+           - If Chinese is spoken, write strictly in Chinese characters (e.g. "你在干什么？").
+           - If Japanese is spoken, write strictly in Japanese characters (e.g. "何をしているの？").
+           - If Russian is spoken, write strictly in Russian Cyrillic script.
+           - If Arabic is spoken, write strictly in Arabic script.
+           - NEVER transliterate non-Latin languages into English or Roman alphabet.
+        3. If target language is "\(effectiveTarget)" and not "Original", translate the transcribed text into \(effectiveTarget). If target is "Original", translation should equal the original transcript.
+        If the speaker commanded 'stop', 'pause', 'resume', 'clear', 'quit', or 'exit', set that command as original and translation.
+        Output ONLY a JSON object with EXACT keys:
+        {"original": "<verbatim transcript in native script>", "language": "<detected language name in English>", "lang_code": "<2-letter code e.g. hi, zh, en, ja, es, de, fr, ru>", "translation": "<translation in target language>"}
+        Output ONLY raw JSON. Do not include markdown codeblocks or conversational text.
+        """
 
         // Use valid Gemini systemInstruction schema separating instructions from content
         let payload: [String: Any] = [
@@ -268,7 +296,30 @@ public final class GeminiLiveService: @unchecked Sendable {
             let cleaned = self.cleanGeminiResponse(rawText)
             guard !cleaned.isEmpty else { return }
 
-            self.onTranscriptUpdate?(cleaned, true)
+            var parsedJSON: [String: Any]? = nil
+            if let jsonData = cleaned.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
+                parsedJSON = obj
+            } else if let start = cleaned.range(of: "{"), let end = cleaned.range(of: "}", options: .backwards) {
+                let sub = String(cleaned[start.lowerBound...end.upperBound])
+                if let subData = sub.data(using: .utf8),
+                   let obj = try? JSONSerialization.jsonObject(with: subData) as? [String: Any] {
+                    parsedJSON = obj
+                }
+            }
+
+            if let obj = parsedJSON {
+                let original = (obj["original"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let language = (obj["language"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let langCode = (obj["lang_code"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let translation = (obj["translation"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+                let res = GeminiLiveResult(original: original, language: language, langCode: langCode, translation: translation)
+                self.onLiveResultUpdate?(res)
+                self.onTranscriptUpdate?(translation.isEmpty ? original : translation, true)
+            } else {
+                self.onTranscriptUpdate?(cleaned, true)
+            }
         }
 
         task.resume()
