@@ -32,9 +32,9 @@ public struct MagicSphereView: View {
                 .fill(
                     RadialGradient(
                         colors: [
-                            (isPaused ? LiveScriptTheme.Colors.amberPaused : LiveScriptTheme.Colors.cyanNeon).opacity(0.45),
-                            LiveScriptTheme.Colors.violetGlow.opacity(0.30),
-                            LiveScriptTheme.Colors.pillCoral.opacity(0.15),
+                            (isPaused ? LiveScriptTheme.Colors.amberPaused : LiveScriptTheme.Colors.translationSapphireGlow).opacity(0.45),
+                            LiveScriptTheme.Colors.cyanNeon.opacity(0.30),
+                            LiveScriptTheme.Colors.warmWhite3000K.opacity(0.18),
                             Color.clear
                         ],
                         center: .center,
@@ -52,8 +52,9 @@ public struct MagicSphereView: View {
                     .stroke(
                         LinearGradient(
                             colors: [
-                                LiveScriptTheme.Colors.cyanNeon.opacity(0.6),
-                                LiveScriptTheme.Colors.magentaNeon.opacity(0.4),
+                                LiveScriptTheme.Colors.cyanNeon.opacity(0.70),
+                                LiveScriptTheme.Colors.translationSapphireGlow.opacity(0.50),
+                                LiveScriptTheme.Colors.warmWhite3000K.opacity(0.30),
                                 Color.clear
                             ],
                             startPoint: .topLeading,
@@ -69,11 +70,11 @@ public struct MagicSphereView: View {
 
             // 3. Core Holographic Liquid Plasma Sphere
             ZStack {
-                // Base dark body for 3D depth
+                // Base dark body for 3D depth in deep midnight sapphire
                 Circle()
-                    .fill(Color(red: 0.08, green: 0.04, blue: 0.16))
+                    .fill(Color(red: 0.04, green: 0.07, blue: 0.16))
 
-                // Primary iridescent angular plasma
+                // Primary iridescent angular plasma in app's signature colors
                 Circle()
                     .fill(LiveScriptTheme.Gradients.magicSpherePlasma)
                     .rotationEffect(.degrees(rotationAngle))
@@ -84,11 +85,11 @@ public struct MagicSphereView: View {
                     .fill(
                         AngularGradient(
                             colors: [
-                                LiveScriptTheme.Colors.magentaNeon.opacity(0.8),
-                                LiveScriptTheme.Colors.pillCoral.opacity(0.7),
-                                LiveScriptTheme.Colors.cyanNeon.opacity(0.85),
-                                LiveScriptTheme.Colors.violetGlow.opacity(0.7),
-                                LiveScriptTheme.Colors.magentaNeon.opacity(0.8)
+                                LiveScriptTheme.Colors.translationSapphire.opacity(0.85),
+                                LiveScriptTheme.Colors.cyanNeon.opacity(0.80),
+                                LiveScriptTheme.Colors.warmWhite3000K.opacity(0.75),
+                                LiveScriptTheme.Colors.translationSapphireGlow.opacity(0.70),
+                                LiveScriptTheme.Colors.translationSapphire.opacity(0.85)
                             ],
                             center: .center
                         )
@@ -102,8 +103,9 @@ public struct MagicSphereView: View {
                     .fill(
                         RadialGradient(
                             colors: [
-                                Color.white.opacity(0.85),
-                                LiveScriptTheme.Colors.cyanNeon.opacity(0.5),
+                                Color.white.opacity(0.90),
+                                LiveScriptTheme.Colors.cyanNeon.opacity(0.55),
+                                LiveScriptTheme.Colors.translationSapphireGlow.opacity(0.30),
                                 Color.clear
                             ],
                             center: .center,
@@ -120,8 +122,8 @@ public struct MagicSphereView: View {
                     .fill(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(0.80),
-                                Color.white.opacity(0.15),
+                                Color.white.opacity(0.85),
+                                Color.white.opacity(0.18),
                                 Color.clear
                             ],
                             startPoint: .top,
@@ -138,8 +140,8 @@ public struct MagicSphereView: View {
                         LinearGradient(
                             colors: [
                                 Color.clear,
-                                LiveScriptTheme.Colors.cyanNeon.opacity(0.4),
-                                Color.white.opacity(0.65)
+                                LiveScriptTheme.Colors.cyanNeon.opacity(0.40),
+                                LiveScriptTheme.Colors.warmWhite3000K.opacity(0.70)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -152,10 +154,10 @@ public struct MagicSphereView: View {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(0.6),
-                                LiveScriptTheme.Colors.violetGlow.opacity(0.4),
-                                LiveScriptTheme.Colors.pillCoral.opacity(0.3),
-                                Color.white.opacity(0.2)
+                                Color.white.opacity(0.70),
+                                LiveScriptTheme.Colors.translationSapphireGlow.opacity(0.45),
+                                LiveScriptTheme.Colors.cyanNeon.opacity(0.35),
+                                Color.white.opacity(0.20)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -166,7 +168,7 @@ public struct MagicSphereView: View {
             .frame(width: size, height: size)
             .clipShape(Circle())
             .shadow(
-                color: LiveScriptTheme.Colors.violetGlow.opacity(0.55),
+                color: LiveScriptTheme.Colors.translationSapphireGlow.opacity(0.50),
                 radius: size * 0.35,
                 x: 0,
                 y: size * 0.08

@@ -87,16 +87,17 @@ public enum LiveScriptTheme {
             endPoint: .bottomTrailing
         )
 
-        /// Magic Sphere Holographic Plasma Gradient (Pin 1)
+        /// Magic Sphere Holographic Plasma Gradient in App Signature Palette
+        /// (Celestial Sapphire, Ice Cyan, Pure Diamond White, Warm White 3000K)
         public static let magicSpherePlasma = AngularGradient(
             colors: [
-                Colors.violetGlow,
+                Colors.translationSapphire,
                 Colors.cyanNeon,
-                Colors.magentaNeon,
-                Colors.coralNeon,
-                Colors.amberWarm,
-                Colors.emeraldLive,
-                Colors.violetGlow
+                Color.white,
+                Colors.translationSapphireGlow,
+                Colors.warmWhite3000K,
+                Colors.translationCyan,
+                Colors.translationSapphire
             ],
             center: .center
         )
