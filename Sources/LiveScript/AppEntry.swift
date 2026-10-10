@@ -36,6 +36,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func initializeServices() {
+        LiveScriptTheme.Typography.registerCustomFonts()
+
         self.audioCaptureManager = AudioCaptureManager()
         self.transcriptionManager = TranscriptionManager()
 

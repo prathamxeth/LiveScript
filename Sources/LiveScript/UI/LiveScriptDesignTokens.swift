@@ -181,6 +181,50 @@ public enum LiveScriptTheme {
         /// Smooth audio equalizer bounce
         public static let audioEqualizer: Animation = .interactiveSpring(response: 0.08, dampingFraction: 0.55)
     }
+
+    // MARK: - Typography (Helvetica Rounded for Input, Coolvetica Rounded for Translated Output)
+    public enum Typography {
+        /// Helvetica Rounded for Spoken Input Text
+        public static func inputFont(size: CGFloat, weight: Font.Weight = .bold) -> Font {
+            if NSFont(name: "Helvetica-Rounded", size: size) != nil {
+                return .custom("Helvetica-Rounded", size: size)
+            } else if NSFont(name: "HelveticaRounded-Bold", size: size) != nil {
+                return .custom("HelveticaRounded-Bold", size: size)
+            } else if NSFont(name: "ArialRoundedMTBold", size: size) != nil {
+                return .custom("ArialRoundedMTBold", size: size)
+            } else {
+                return .system(size: size, weight: weight, design: .rounded)
+            }
+        }
+
+        /// Coolvetica Rounded for Translated Output Text
+        public static func translatedFont(size: CGFloat, weight: Font.Weight = .bold, isItalic: Bool = true) -> Font {
+            if NSFont(name: "CoolveticaRg-Regular", size: size) != nil {
+                let base = Font.custom("CoolveticaRg-Regular", size: size)
+                return isItalic ? base.italic() : base
+            } else if NSFont(name: "Coolvetica", size: size) != nil {
+                let base = Font.custom("Coolvetica", size: size)
+                return isItalic ? base.italic() : base
+            } else {
+                let base = Font.system(size: size, weight: weight, design: .rounded)
+                return isItalic ? base.italic() : base
+            }
+        }
+
+        /// Automatic Font Registration for Bundled Fonts (Coolvetica)
+        public static func registerCustomFonts() {
+            let fontURLs = [
+                Bundle.main.url(forResource: "Coolvetica", withExtension: "ttf", subdirectory: "Fonts"),
+                Bundle.main.url(forResource: "Coolvetica", withExtension: "ttf"),
+                URL(fileURLWithPath: "/Users/pratham/.gemini/antigravity-ide/scratch/DynamicNotchAudio/Resources/Fonts/Coolvetica.ttf")
+            ].compactMap { $0 }
+
+            for url in fontURLs {
+                var error: Unmanaged<CFError>?
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error)
+            }
+        }
+    }
 }
 
 /// Interactive Ripple / Press Button Style providing tactile haptic and visual response

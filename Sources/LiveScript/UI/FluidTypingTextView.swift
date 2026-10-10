@@ -73,8 +73,8 @@ public struct FluidTypingTextView: View {
 
         var attr = AttributedString(visibleString)
         let baseFont: Font = isItalic ?
-            .system(size: baseFontSize, weight: .semibold, design: .default).italic() :
-            .system(size: baseFontSize, weight: .bold, design: .default)
+            LiveScriptTheme.Typography.translatedFont(size: baseFontSize, weight: .semibold, isItalic: true) :
+            LiveScriptTheme.Typography.inputFont(size: baseFontSize, weight: .bold)
 
         attr.font = baseFont
         attr.foregroundColor = primaryColor.opacity(0.88)
@@ -93,8 +93,8 @@ public struct FluidTypingTextView: View {
             if let lastRange = lastTokenRange,
                let attrRange = Range(lastRange, in: attr) {
                 let enlargedFont: Font = isItalic ?
-                    .system(size: enlargedFontSize, weight: .bold, design: .default).italic() :
-                    .system(size: enlargedFontSize, weight: .heavy, design: .default)
+                    LiveScriptTheme.Typography.translatedFont(size: enlargedFontSize, weight: .bold, isItalic: true) :
+                    LiveScriptTheme.Typography.inputFont(size: enlargedFontSize, weight: .heavy)
 
                 attr[attrRange].font = enlargedFont
                 attr[attrRange].foregroundColor = isDarkMode ? Color.white : primaryColor

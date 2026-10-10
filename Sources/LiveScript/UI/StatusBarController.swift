@@ -108,17 +108,6 @@ public final class StatusBarController: NSObject {
         geminiEngineItem.state = (AppSettings.shared.transcriptionEngine == .geminiLive) ? .on : .off
         engineSubmenu.addItem(geminiEngineItem)
 
-        engineSubmenu.addItem(NSMenuItem.separator())
-
-        let hasKey = AppSettings.shared.hasValidGeminiKey
-        let keyTitle = hasKey ? "🔑 Change Gemini API Key..." : "🔑 Set Gemini API Key..."
-        let setKeyItem = NSMenuItem(title: keyTitle, action: #selector(promptForGeminiAPIKey), keyEquivalent: "")
-        setKeyItem.target = self
-        engineSubmenu.addItem(setKeyItem)
-
-        let getKeyItem = NSMenuItem(title: "🌐 Get Free API Key (Google AI Studio)...", action: #selector(openGeminiAIStudio), keyEquivalent: "")
-        getKeyItem.target = self
-        engineSubmenu.addItem(getKeyItem)
 
         let engineTitle = AppSettings.shared.transcriptionEngine == .appleSpeech ? "Apple Speech" : "Gemini Live"
         let engineMenuItem = NSMenuItem(title: "AI Engine: \(engineTitle)", action: nil, keyEquivalent: "")

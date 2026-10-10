@@ -9,8 +9,6 @@ public struct InNotchOnboardingView: View {
 
     @State private var currentStep: Int = 0
     @Bindable private var settings = AppSettings.shared
-    @State private var apiKeyInput: String = ""
-    @State private var showKeyPlaintext: Bool = false
 
     public init(onComplete: @escaping () -> Void) {
         self.onComplete = onComplete
@@ -42,7 +40,7 @@ public struct InNotchOnboardingView: View {
                             removal: .move(edge: .leading).combined(with: .opacity)
                         ))
                 } else {
-                    step2BYOKView
+                    step2ReadyView
                         .transition(.asymmetric(
                             insertion: .move(edge: .trailing).combined(with: .opacity),
                             removal: .move(edge: .leading).combined(with: .opacity)
@@ -64,9 +62,6 @@ public struct InNotchOnboardingView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .onAppear {
-            apiKeyInput = settings.geminiAPIKey
-        }
     }
 
     // MARK: - Step 0: "Hi, how are you today?"
@@ -155,65 +150,33 @@ public struct InNotchOnboardingView: View {
         }
     }
 
-    // MARK: - Step 2: "Bring Your Own Key"
-    private var step2BYOKView: some View {
-        VStack(spacing: 6) {
-            Text("Bring Your Own Key (BYOK)")
-                .font(.system(size: 15.5, weight: .bold))
+    // MARK: - Step 2: "Ready to Translate (Zero Setup)"
+    private var step2ReadyView: some View {
+        VStack(spacing: 8) {
+            Text("Ready to Translate")
+                .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Color.white)
                 .multilineTextAlignment(.center)
 
-            Text("Enter your Google Gemini key or use the included engine.")
-                .font(.system(size: 10.5, weight: .medium))
+            Text("Zero setup required. Experience fast, unmetered real-time translation powered by intelligent streaming.")
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Color.white.opacity(0.70))
                 .multilineTextAlignment(.center)
+                .lineSpacing(2)
 
-            // Sleek In-Notch API Key Field
             HStack(spacing: 6) {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 9))
-                    .foregroundStyle(LiveScriptTheme.Colors.translationSapphire)
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(LiveScriptTheme.Colors.emeraldLive)
 
-                if showKeyPlaintext {
-                    TextField("Gemini API Key (AIzaSy...)", text: $apiKeyInput)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(Color.white)
-                } else {
-                    SecureField("Gemini API Key (AIzaSy...)", text: $apiKeyInput)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(Color.white)
-                }
-
-                Button {
-                    showKeyPlaintext.toggle()
-                } label: {
-                    Image(systemName: showKeyPlaintext ? "eye.slash" : "eye")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Color.white.opacity(0.50))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    if let string = NSPasteboard.general.string(forType: .string) {
-                        apiKeyInput = string.trimmingCharacters(in: .whitespacesAndNewlines)
-                    }
-                } label: {
-                    Text("Paste")
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(Color.black)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
-                        .background(LiveScriptTheme.Colors.translationSapphire)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
+                Text("Plug & Play • 100% Free • No API Key Needed")
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(LiveScriptTheme.Colors.warmWhite3000K)
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(Color.white.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .clipShape(Capsule())
 
             HStack(spacing: 12) {
                 Button {
@@ -248,10 +211,6 @@ public struct InNotchOnboardingView: View {
     }
 
     private func saveAndFinish() {
-        let cleanKey = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanKey.isEmpty {
-            settings.geminiAPIKey = cleanKey
-        }
         settings.hasCompletedOnboarding = true
         onComplete()
     }
