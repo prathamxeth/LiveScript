@@ -241,7 +241,7 @@ public final class TranscriptionManager {
                 if let error = error {
                     let nsError = error as NSError
                     print("Apple Speech notice [\(nsError.code)]: \(error.localizedDescription)")
-                    if nsError.code == 203 || nsError.code == 1700 || nsError.code == 1110 || nsError.domain == "kAFAssistantErrorDomain" {
+                    if self.isRunning {
                         self.debounceRestartRecognition()
                     }
                 } else if result?.isFinal ?? false {
@@ -599,14 +599,29 @@ public final class TranscriptionManager {
 
     private var isRestartingRecognition = false
     private var lastRestartTimestamp: TimeInterval = 0
+    private var pendingRestartTask: Task<Void, Never>?
 
-    /// Safely reconnects Apple Speech recognition when the engine reaches audio stream limits (e.g. 60s timeout or error 203)
+    /// Safely reconnects Apple Speech recognition when the engine reaches audio stream limits or interruptions
     private func debounceRestartRecognition() {
-        guard isRunning, !isRestartingRecognition else { return }
+        guard isRunning else { return }
         let now = Date().timeIntervalSinceReferenceDate
-        if now - lastRestartTimestamp < 1.0 {
+        let elapsed = now - lastRestartTimestamp
+        if elapsed < 1.0 {
+            if pendingRestartTask == nil {
+                let delayNanos = UInt64(max((1.0 - elapsed), 0.1) * 1_000_000_000)
+                pendingRestartTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: delayNanos)
+                    guard let self = self, self.isRunning else { return }
+                    self.pendingRestartTask = nil
+                    self.debounceRestartRecognition()
+                }
+            }
             return
         }
+
+        guard !isRestartingRecognition else { return }
+        pendingRestartTask?.cancel()
+        pendingRestartTask = nil
         isRestartingRecognition = true
         lastRestartTimestamp = now
 
@@ -674,6 +689,8 @@ public final class TranscriptionManager {
         isSpeaking = false
         silenceTimer?.cancel()
         silenceTimer = nil
+        pendingRestartTask?.cancel()
+        pendingRestartTask = nil
 
         geminiService.stop()
 

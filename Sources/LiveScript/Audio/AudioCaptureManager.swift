@@ -1,5 +1,5 @@
 import Foundation
-import AVFoundation
+@preconcurrency import AVFoundation
 import ScreenCaptureKit
 import CoreMedia
 import Observation
@@ -38,26 +38,31 @@ public enum AudioInputSource: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Unified audio capture manager combining AVAudioEngine (Microphone) and ScreenCaptureKit (System Audio)
-/// with real-time zero-latency audio mixing and 48kHz canonical sample synchronization.
+/// Robust, fault-tolerant Audio Capture Manager that captures both microphone audio (even when in use by Zoom,
+/// Teams, WhatsApp, FaceTime, Discord, etc.) and ScreenCaptureKit system audio with zero-latency 48kHz canonical conversion.
 @Observable
 public final class AudioCaptureManager: NSObject, @unchecked Sendable {
-    // MARK: - Canonical Audio Format (48.0 kHz Mono Float32)
+    // MARK: - Canonical Audio Format (48.0 kHz Mono Float32 Non-Interleaved)
     public static let canonicalFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 1, interleaved: false)!
 
-    // MARK: - Engines
-    @ObservationIgnored private var audioEngine: AVAudioEngine?
+    // MARK: - Capture Engines
+    @ObservationIgnored private var captureSession: AVCaptureSession?
+    @ObservationIgnored private var captureInput: AVCaptureDeviceInput?
+    @ObservationIgnored private var captureAudioOutput: AVCaptureAudioDataOutput?
+    @ObservationIgnored private let micQueue = DispatchQueue(label: "com.livescript.micCaptureQueue", qos: .userInitiated)
+
+    // Fallback engine if AVCaptureSession is not supported on a specific virtual hardware device
+    @ObservationIgnored private var fallbackEngine: AVAudioEngine?
+
     @ObservationIgnored private var scStream: SCStream?
     @ObservationIgnored private let scOutputQueue = DispatchQueue(label: "com.livescript.scOutputQueue", qos: .userInitiated)
 
-    // MARK: - Format Converters
+    // MARK: - Format Converters (Protected by locks)
+    @ObservationIgnored private let micConverterLock = NSLock()
     @ObservationIgnored private var micConverter: AVAudioConverter?
-    @ObservationIgnored private var sysConverter: AVAudioConverter?
 
-    // MARK: - Real-Time Audio Mixer State
-    @ObservationIgnored private let mixerLock = NSLock()
-    @ObservationIgnored private var sysAudioRingBuffer: [Float] = []
-    @ObservationIgnored private var lastMicBufferTime: Double = 0
+    @ObservationIgnored private let sysConverterLock = NSLock()
+    @ObservationIgnored private var sysConverter: AVAudioConverter?
 
     // MARK: - Observable State
     public private(set) var activeSource: AudioInputSource = .combined
@@ -72,26 +77,25 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
     @ObservationIgnored private var lastMicSpeechTimestamp: Double = 0
     @ObservationIgnored private var lastSystemAudioTimestamp: Double = 0
     @ObservationIgnored private var lastLevelEmittedTime: Double = 0
+    @ObservationIgnored private var isReconnectingSCStream = false
 
     public var currentInputDescription: String {
         switch activeSource {
-        case .adaptive:
+        case .adaptive, .combined:
             let now = CACurrentMediaTime()
-            if now - lastMicSpeechTimestamp < 0.9 && now - lastSystemAudioTimestamp < 0.9 {
-                return "Both (Mic + Meeting Active)"
-            } else if now - lastMicSpeechTimestamp < 0.9 {
-                return "\(inputDeviceName) (Voice)"
+            if now - lastMicSpeechTimestamp < 1.0 && now - lastSystemAudioTimestamp < 1.0 {
+                return "Active: Both (Mic + Meeting)"
             } else if now - lastSystemAudioTimestamp < 1.0 {
-                return "System Audio (Active)"
+                return "Active: Meeting / App Audio"
+            } else if now - lastMicSpeechTimestamp < 1.0 {
+                return "\(inputDeviceName) (Voice)"
             } else {
-                return "Adaptive (Mic + System)"
+                return "\(inputDeviceName) + System Audio"
             }
         case .microphone:
             return "\(inputDeviceName) • \(sampleRateString)"
         case .systemAudio:
             return activeTargetAppName.map { "App: \($0) • \(sampleRateString)" } ?? "System Audio • \(sampleRateString)"
-        case .combined:
-            return activeTargetAppName.map { "\(inputDeviceName) + \($0)" } ?? "Both: Mic + System Audio"
         }
     }
 
@@ -104,6 +108,42 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
 
     public override init() {
         super.init()
+        setupDeviceNotifications()
+    }
+
+    private func setupDeviceNotifications() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAudioConfigurationChange),
+            name: .AVAudioEngineConfigurationChange,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDeviceConnectionChange),
+            name: AVCaptureDevice.wasConnectedNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDeviceConnectionChange),
+            name: AVCaptureDevice.wasDisconnectedNotification,
+            object: nil
+        )
+    }
+
+    @objc private func handleAudioConfigurationChange(_ notification: Notification) {
+        print("[LiveScript Audio] Audio hardware configuration changed (call active or device switched). Re-syncing capture...")
+        if isCapturing && (activeSource == .combined || activeSource == .microphone || activeSource == .adaptive) {
+            restartMicrophoneCapture()
+        }
+    }
+
+    @objc private func handleDeviceConnectionChange(_ notification: Notification) {
+        print("[LiveScript Audio] Audio device connected or disconnected. Re-syncing microphone...")
+        if isCapturing && (activeSource == .combined || activeSource == .microphone || activeSource == .adaptive) {
+            restartMicrophoneCapture()
+        }
     }
 
     /// Fetches all running applications that can provide audio streams.
@@ -132,11 +172,6 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         self.activeSource = source
         self.activeTargetAppName = targetApp?.applicationName
 
-        mixerLock.lock()
-        sysAudioRingBuffer.removeAll()
-        lastMicBufferTime = 0
-        mixerLock.unlock()
-
         switch source {
         case .adaptive, .combined:
             startMicrophoneCapture()
@@ -150,41 +185,120 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         onSourceChanged?(source)
     }
 
-    // MARK: - Native Microphone Ingestion (AVAudioEngine)
+    // MARK: - Robust Shared Microphone Capture (AVCaptureSession)
+    // Uses AVFoundation capture session which supports concurrent multi-app access with zero hardware locking.
     private func startMicrophoneCapture() {
+        guard let micDevice = AVCaptureDevice.default(for: .audio) else {
+            print("[LiveScript Audio] No default audio device found, falling back to AVAudioEngine")
+            startFallbackAudioEngine()
+            return
+        }
+
+        self.inputDeviceName = micDevice.localizedName
+        self.sampleRateString = "48.0 kHz"
+        self.channelCount = 1
+
+        let session = AVCaptureSession()
+        session.beginConfiguration()
+
+        do {
+            let input = try AVCaptureDeviceInput(device: micDevice)
+            if session.canAddInput(input) {
+                session.addInput(input)
+                self.captureInput = input
+            } else {
+                print("[LiveScript Audio] Could not add AVCaptureDeviceInput, falling back to AVAudioEngine")
+                session.commitConfiguration()
+                startFallbackAudioEngine()
+                return
+            }
+
+            let output = AVCaptureAudioDataOutput()
+            output.setSampleBufferDelegate(self, queue: micQueue)
+            if session.canAddOutput(output) {
+                session.addOutput(output)
+                self.captureAudioOutput = output
+            } else {
+                print("[LiveScript Audio] Could not add AVCaptureAudioDataOutput, falling back to AVAudioEngine")
+                session.commitConfiguration()
+                startFallbackAudioEngine()
+                return
+            }
+
+            session.commitConfiguration()
+
+            micQueue.async {
+                session.startRunning()
+            }
+
+            self.captureSession = session
+            self.isCapturing = true
+            print("[LiveScript Audio] Shared microphone capture session running smoothly (\(micDevice.localizedName))")
+        } catch {
+            print("[LiveScript Audio] AVCaptureSession start failed (\(error.localizedDescription)), falling back to AVAudioEngine")
+            startFallbackAudioEngine()
+        }
+    }
+
+    private func restartMicrophoneCapture() {
+        micQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.stopMicrophoneCapture()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                self.startMicrophoneCapture()
+            }
+        }
+    }
+
+    private func stopMicrophoneCapture() {
+        if let session = captureSession {
+            if session.isRunning {
+                session.stopRunning()
+            }
+            self.captureSession = nil
+            self.captureInput = nil
+            self.captureAudioOutput = nil
+        }
+        stopFallbackAudioEngine()
+    }
+
+    // MARK: - Resilient AVAudioEngine Fallback
+    private func startFallbackAudioEngine() {
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
+
         var format = inputNode.outputFormat(forBus: 0)
         if format.sampleRate == 0 || format.channelCount == 0 {
             format = inputNode.inputFormat(forBus: 0)
         }
-
         guard format.sampleRate > 0 && format.channelCount > 0 else {
-            onError?("Invalid microphone hardware format")
+            onError?("Invalid microphone audio format")
             return
         }
-
-        if let micDevice = AVCaptureDevice.default(for: .audio) {
-            self.inputDeviceName = micDevice.localizedName
-        } else {
-            self.inputDeviceName = "MacBook Microphone"
-        }
-        self.sampleRateString = "48.0 kHz"
-        self.channelCount = 1
 
         inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] rawBuffer, _ in
             guard let self = self else { return }
-            self.processMicrophoneBuffer(rawBuffer)
+            self.processMicrophonePCMBuffer(rawBuffer)
         }
 
         do {
             engine.prepare()
             try engine.start()
-            self.audioEngine = engine
+            self.fallbackEngine = engine
             self.isCapturing = true
+            print("[LiveScript Audio] Fallback AVAudioEngine running on bus 0")
         } catch {
+            print("[LiveScript Audio] Fallback AVAudioEngine error: \(error.localizedDescription)")
             onError?("Microphone engine error: \(error.localizedDescription)")
+        }
+    }
+
+    private func stopFallbackAudioEngine() {
+        if let engine = fallbackEngine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            self.fallbackEngine = nil
         }
     }
 
@@ -222,7 +336,6 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
                 config.minimumFrameInterval = CMTime(value: 1, timescale: 15)
 
                 let stream = SCStream(filter: filter, configuration: config, delegate: self)
-                // Register both audio and screen output to guarantee continuous capture clock on macOS Sonoma & Sequoia
                 try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: scOutputQueue)
                 try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: scOutputQueue)
                 try await stream.startCapture()
@@ -231,7 +344,7 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
                 self.isCapturing = true
                 print("[LiveScript Audio] ScreenCaptureKit system audio capture active (dual output pumped)")
             } catch {
-                print("[LiveScript Audio] ScreenCaptureKit startCapture error: \(error.localizedDescription)")
+                print("[LiveScript Audio] ScreenCaptureKit startCapture notice: \(error.localizedDescription)")
                 self.scStream = nil
                 Task { @MainActor in
                     self.onError?("System Audio requires Screen Recording permission. Enable LiveScript in System Settings -> Privacy & Security -> Screen & System Audio Recording.")
@@ -242,143 +355,96 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
 
     /// Stops all running audio engines
     public func stopCapture() {
-        if let engine = audioEngine {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
-            self.audioEngine = nil
-        }
+        stopMicrophoneCapture()
 
         if let stream = scStream {
             stream.stopCapture { _ in }
             self.scStream = nil
         }
 
-        mixerLock.lock()
-        sysAudioRingBuffer.removeAll()
-        lastMicBufferTime = 0
-        mixerLock.unlock()
-
         isCapturing = false
         onAudioLevelUpdate?(0.0)
     }
 
-    // MARK: - Core Audio Processing & Mixing Pipeline
+    // MARK: - Core Audio Processing Pipeline (Microphone)
 
-    private func processMicrophoneBuffer(_ rawBuffer: AVAudioPCMBuffer) {
-        guard let canonicalMic = convertToCanonical(rawBuffer, converter: &micConverter) else { return }
-        guard let micChannel = canonicalMic.floatChannelData?[0] else { return }
-        let micFrames = Int(canonicalMic.frameLength)
+    private func processMicrophoneSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
+        micConverterLock.lock()
+        let canonical = convertSampleBufferToCanonicalPCM(sampleBuffer, converter: &micConverter)
+        micConverterLock.unlock()
+
+        guard let canonicalMic = canonical else { return }
+        dispatchMicrophoneBuffer(canonicalMic)
+    }
+
+    private func processMicrophonePCMBuffer(_ rawBuffer: AVAudioPCMBuffer) {
+        micConverterLock.lock()
+        let canonical = convertPCMBufferToCanonical(rawBuffer, converter: &micConverter)
+        micConverterLock.unlock()
+
+        guard let canonicalMic = canonical else { return }
+        dispatchMicrophoneBuffer(canonicalMic)
+    }
+
+    private func dispatchMicrophoneBuffer(_ buffer: AVAudioPCMBuffer) {
+        guard let micChannel = buffer.floatChannelData?[0] else { return }
+        let micFrames = Int(buffer.frameLength)
         guard micFrames > 0 else { return }
 
         let now = CACurrentMediaTime()
-        lastMicBufferTime = now
         let micRMS = calculateRMS(channelData: micChannel, frameLength: micFrames)
-        if micRMS > 0.020 {
+        if micRMS > 0.012 {
             lastMicSpeechTimestamp = now
         }
 
-        if activeSource == .microphone {
-            emitAudioLevel(micRMS)
-            onPCMBuffer?(canonicalMic)
-            return
-        }
-
-        // Combined / Adaptive Mode: Mix with queued System Audio frames
-        mixerLock.lock()
-        let availableSys = sysAudioRingBuffer.count
-        let framesToMix = min(micFrames, availableSys)
-
-        guard let mixedBuffer = AVAudioPCMBuffer(pcmFormat: Self.canonicalFormat, frameCapacity: AVAudioFrameCount(micFrames)),
-              let mixChannel = mixedBuffer.floatChannelData?[0] else {
-            mixerLock.unlock()
-            emitAudioLevel(micRMS)
-            onPCMBuffer?(canonicalMic)
-            return
-        }
-        mixedBuffer.frameLength = AVAudioFrameCount(micFrames)
-
-        if framesToMix > 0 {
-            for i in 0..<framesToMix {
-                let micSample = micChannel[i]
-                let sysSample = sysAudioRingBuffer[i]
-                // Soft saturation clamp to prevent clipping while preserving full crisp fidelity
-                let mixed = micSample + sysSample
-                mixChannel[i] = max(-1.0, min(1.0, mixed))
-            }
-            sysAudioRingBuffer.removeFirst(framesToMix)
-
-            for i in framesToMix..<micFrames {
-                mixChannel[i] = micChannel[i]
-            }
-        } else {
-            for i in 0..<micFrames {
-                mixChannel[i] = micChannel[i]
-            }
-        }
-        mixerLock.unlock()
-
-        let mixRMS = calculateRMS(channelData: mixChannel, frameLength: micFrames)
-        emitAudioLevel(mixRMS)
-        onPCMBuffer?(mixedBuffer)
+        emitAudioLevel(micRMS)
+        onPCMBuffer?(buffer)
     }
 
+    // MARK: - Core Audio Processing Pipeline (System Audio / Meeting Audio)
+
     private func processSystemAudioBuffer(_ sampleBuffer: CMSampleBuffer) {
-        guard let canonicalSys = Self.sampleBufferToCanonicalPCMBuffer(sampleBuffer) else { return }
+        sysConverterLock.lock()
+        let canonical = convertSampleBufferToCanonicalPCM(sampleBuffer, converter: &sysConverter)
+        sysConverterLock.unlock()
+
+        guard let canonicalSys = canonical else { return }
         guard let sysChannel = canonicalSys.floatChannelData?[0] else { return }
         let sysFrames = Int(canonicalSys.frameLength)
         guard sysFrames > 0 else { return }
 
         let sysRMS = calculateRMS(channelData: sysChannel, frameLength: sysFrames)
         let now = CACurrentMediaTime()
-        if sysRMS > 0.008 {
+        if sysRMS > 0.005 {
             lastSystemAudioTimestamp = now
         }
 
-        mixerLock.lock()
-        let micIsActive = (now - lastMicBufferTime < 0.20)
-        let micIsSpeaking = (now - lastMicSpeechTimestamp < 0.35)
-
-        if activeSource == .systemAudio {
-            mixerLock.unlock()
-            emitAudioLevel(sysRMS)
-            onPCMBuffer?(canonicalSys)
-            return
-        }
-
-        // Combined / Adaptive Mode (BOTH):
-        if !micIsActive || !micIsSpeaking {
-            // When user on mic is quiet or muted (e.g. during a WhatsApp/Zoom/Teams/Discord call),
-            // deliver caller's spoken audio directly with zero latency so real-time translation is instantaneous!
-            mixerLock.unlock()
-            emitAudioLevel(sysRMS)
-            onPCMBuffer?(canonicalSys)
-        } else {
-            // Both user and caller are speaking simultaneously: queue system frames for real-time mixing
-            for i in 0..<sysFrames {
-                sysAudioRingBuffer.append(sysChannel[i])
-            }
-            if sysAudioRingBuffer.count > 48000 {
-                sysAudioRingBuffer.removeFirst(sysAudioRingBuffer.count - 48000)
-            }
-            mixerLock.unlock()
-        }
+        emitAudioLevel(sysRMS)
+        onPCMBuffer?(canonicalSys)
     }
 
-    // MARK: - Direct ScreenCaptureKit to Canonical PCM Conversion
-    public static func sampleBufferToCanonicalPCMBuffer(_ sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
+    // MARK: - Universal Canonical Converter (Any CMSampleBuffer -> 48kHz Mono Float32)
+    public func convertSampleBufferToCanonicalPCM(_ sampleBuffer: CMSampleBuffer, converter: inout AVAudioConverter?) -> AVAudioPCMBuffer? {
         guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
               var asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)?.pointee,
-              let avFormat = AVAudioFormat(streamDescription: &asbd) else {
+              let inFormat = AVAudioFormat(streamDescription: &asbd) else {
             return nil
         }
 
         let numSamples = CMSampleBufferGetNumSamples(sampleBuffer)
         guard numSamples > 0 else { return nil }
 
-        guard let tempPCM = AVAudioPCMBuffer(pcmFormat: avFormat, frameCapacity: AVAudioFrameCount(numSamples)) else {
+        guard let tempPCM = AVAudioPCMBuffer(pcmFormat: inFormat, frameCapacity: AVAudioFrameCount(numSamples)) else {
             return nil
         }
         tempPCM.frameLength = AVAudioFrameCount(numSamples)
+
+        let bytesPerFrame = inFormat.streamDescription.pointee.mBytesPerFrame
+        let byteSize = UInt32(numSamples) * (bytesPerFrame > 0 ? bytesPerFrame : 4)
+        let bufferListPtr = UnsafeMutableAudioBufferListPointer(tempPCM.mutableAudioBufferList)
+        for i in 0..<bufferListPtr.count {
+            bufferListPtr[i].mDataByteSize = byteSize
+        }
 
         let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
             sampleBuffer,
@@ -388,35 +454,30 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         )
         guard status == noErr else { return nil }
 
-        guard let canonical = AVAudioPCMBuffer(pcmFormat: canonicalFormat, frameCapacity: AVAudioFrameCount(numSamples)) else {
-            return nil
-        }
-        canonical.frameLength = AVAudioFrameCount(numSamples)
-
-        guard let out = canonical.floatChannelData?[0] else { return nil }
-
-        if avFormat.channelCount >= 2,
-           let inL = tempPCM.floatChannelData?[0],
-           let inR = tempPCM.floatChannelData?[1] {
-            // Stereo downmixing to mono
-            for i in 0..<Int(numSamples) {
-                out[i] = (inL[i] + inR[i]) * 0.5
-            }
-        } else if let in0 = tempPCM.floatChannelData?[0] {
-            out.initialize(from: in0, count: Int(numSamples))
-        } else {
-            return nil
+        if inFormat == Self.canonicalFormat {
+            return tempPCM
         }
 
-        return canonical
+        return convertPCMBufferToCanonical(tempPCM, converter: &converter)
+    }
+
+    // MARK: - Direct Static Helper for CMSampleBuffer -> Canonical PCM
+    private static let staticConverterLock = NSLock()
+    nonisolated(unsafe) private static var staticConverter: AVAudioConverter?
+    private static let staticManager = AudioCaptureManager()
+
+    public static func sampleBufferToCanonicalPCMBuffer(_ sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
+        staticConverterLock.lock()
+        defer { staticConverterLock.unlock() }
+        return staticManager.convertSampleBufferToCanonicalPCM(sampleBuffer, converter: &staticConverter)
     }
 
     public static func sampleBufferToPCMBuffer(_ sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
         return sampleBufferToCanonicalPCMBuffer(sampleBuffer)
     }
 
-    // MARK: - Format Conversion Helper
-    private func convertToCanonical(_ buffer: AVAudioPCMBuffer, converter: inout AVAudioConverter?) -> AVAudioPCMBuffer? {
+    // MARK: - Universal PCM to Canonical 48kHz Mono Float32 Converter
+    public func convertPCMBufferToCanonical(_ buffer: AVAudioPCMBuffer, converter: inout AVAudioConverter?) -> AVAudioPCMBuffer? {
         if buffer.format == Self.canonicalFormat {
             return buffer
         }
@@ -449,7 +510,10 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         }
 
         conv.convert(to: outBuffer, error: &error, withInputFrom: inputBlock)
-        if error != nil { return nil }
+        if error != nil {
+            return nil
+        }
+
         return outBuffer
     }
 
@@ -479,11 +543,19 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
     }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
         stopCapture()
     }
 }
 
-// MARK: - SCStreamDelegate & SCStreamOutput
+// MARK: - AVCaptureAudioDataOutputSampleBufferDelegate (Shared Microphone Stream)
+extension AudioCaptureManager: AVCaptureAudioDataOutputSampleBufferDelegate {
+    public func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        processMicrophoneSampleBuffer(sampleBuffer)
+    }
+}
+
+// MARK: - SCStreamDelegate & SCStreamOutput (System Audio Stream)
 extension AudioCaptureManager: SCStreamDelegate, SCStreamOutput {
     public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         if type == .screen { return } // Discard video frames; screen output ensures active display clock
@@ -492,6 +564,16 @@ extension AudioCaptureManager: SCStreamDelegate, SCStreamOutput {
     }
 
     public func stream(_ stream: SCStream, didStopWithError error: Error) {
-        print("[LiveScript Audio] SCStream stopped with error: \(error.localizedDescription)")
+        print("[LiveScript Audio] SCStream stopped with notice: \(error.localizedDescription). Reconnecting...")
+        guard isCapturing, !isReconnectingSCStream else { return }
+        isReconnectingSCStream = true
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self = self, self.isCapturing else { return }
+            self.isReconnectingSCStream = false
+            if self.activeSource == .combined || self.activeSource == .systemAudio || self.activeSource == .adaptive {
+                self.startSystemAudioCapture()
+            }
+        }
     }
 }
