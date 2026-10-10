@@ -259,18 +259,17 @@ public final class TranscriptionManager {
         req?.append(buffer)
     }
 
-    /// Appends incoming ScreenCaptureKit CMSampleBuffer directly to speech recognition request
+    /// Ingests incoming ScreenCaptureKit CMSampleBuffer safely converted to PCM
     nonisolated public func appendSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
         if LiveScriptSpeechPlayer.isMutedForPlayback {
             return
         }
 
-        geminiService.appendSampleBuffer(sampleBuffer)
-
-        requestLock.lock()
-        let req = self.recognitionRequest
-        requestLock.unlock()
-        req?.appendAudioSampleBuffer(sampleBuffer)
+        if let pcm = AudioCaptureManager.sampleBufferToPCMBuffer(sampleBuffer) {
+            geminiService.appendPCMBuffer(pcm)
+        } else {
+            geminiService.appendSampleBuffer(sampleBuffer)
+        }
     }
 
     /// Updates translated text from real-time translation session

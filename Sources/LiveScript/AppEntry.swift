@@ -101,9 +101,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 _ = await transcriptionManager.requestSpeechAuthorization()
             }
 
-            // 4. Start adaptive audio capture and live transcription pipeline
-            audioCaptureManager.startCapture(source: .adaptive)
-            transcriptionManager.startTranscription(sourceApp: "Adaptive Audio")
+            // 4. Start combined audio capture (Mic + System Audio) and live transcription pipeline
+            audioCaptureManager.startCapture(source: .combined)
+            transcriptionManager.startTranscription(sourceApp: "Mic + System Audio")
             statusBarController.rebuildMenu()
 
             // 5. Present in-notch onboarding walkthrough seamlessly inside the Dynamic Notch
