@@ -262,8 +262,7 @@ public struct DynamicNotchView: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(secondaryTranslatedTextColor)
 
-                let rightText = (!transcriptionManager.translatedTranscript.isEmpty && transcriptionManager.translatedTranscript.caseInsensitiveCompare(transcriptionManager.currentTranscript) != .orderedSame) ? transcriptionManager.translatedTranscript : targetListeningStatus
-                Text(rightText)
+                Text(primaryNotchRightStatusText)
                     .font(.system(size: 15.5, weight: .bold))
                     .foregroundStyle(primaryTranslatedTextColor)
                     .lineLimit(1)
@@ -277,6 +276,18 @@ public struct DynamicNotchView: View {
     // MARK: - Focused Translation View (Expanded State: Video Frame 3 & 4)
     private var focusedTranslationView: some View {
         VStack(alignment: .leading, spacing: 10) {
+            // Camera Voice Command Marquee centered directly below Mac camera notch
+            HStack {
+                Spacer()
+                CameraVoiceCommandMarqueeView(
+                    transcriptionManager: transcriptionManager,
+                    isDarkMode: isDarkMode
+                )
+                Spacer()
+            }
+            .padding(.top, hasHardwareNotch ? 4 : 0)
+            .padding(.bottom, 1)
+
             // 1. Sleek Controls Bar: Audio Sources (MIC, SYS, BOTH) & Language Selector Pill
             HStack(spacing: 8) {
                 audioSourceToggleBar
@@ -335,7 +346,10 @@ public struct DynamicNotchView: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(secondaryTranslatedTextColor)
 
-                    let hasValidTranslation = !transcriptionManager.translatedTranscript.isEmpty && transcriptionManager.translatedTranscript.caseInsensitiveCompare(transcriptionManager.currentTranscript) != .orderedSame
+                    let effectiveInput = transcriptionManager.detectedLanguageCode ?? settings.selectedLanguageCode
+                    let isSameLang = settings.isSameAsTarget(inputCode: effectiveInput, targetCode: settings.targetLanguageCode)
+                    let hasValidTranslation = !transcriptionManager.translatedTranscript.isEmpty && transcriptionManager.translatedTranscript.caseInsensitiveCompare(transcriptionManager.currentTranscript) != .orderedSame && !isSameLang
+
                     if hasValidTranslation {
                         FluidTypingTextView(
                             text: transcriptionManager.translatedTranscript,
@@ -346,6 +360,11 @@ public struct DynamicNotchView: View {
                             primaryColor: primaryTranslatedTextColor,
                             isDarkMode: isDarkMode
                         )
+                    } else if isSameLang {
+                        Text("Same as input language (no translation needed)")
+                            .font(.system(size: 15, weight: .medium).italic())
+                            .foregroundStyle(secondaryTranslatedTextColor.opacity(0.50))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         Text(settings.isTranslating ? targetListeningStatus : "Transcribing live in notch...")
                             .font(.system(size: 16.5, weight: .regular).italic())
@@ -358,7 +377,9 @@ public struct DynamicNotchView: View {
 
                 // Circular Play / Pause Speaker Button
                 Button {
-                    let hasValidTranslation = !transcriptionManager.translatedTranscript.isEmpty && transcriptionManager.translatedTranscript.caseInsensitiveCompare(transcriptionManager.currentTranscript) != .orderedSame
+                    let effectiveInput = transcriptionManager.detectedLanguageCode ?? settings.selectedLanguageCode
+                    let isSameLang = settings.isSameAsTarget(inputCode: effectiveInput, targetCode: settings.targetLanguageCode)
+                    let hasValidTranslation = !transcriptionManager.translatedTranscript.isEmpty && transcriptionManager.translatedTranscript.caseInsensitiveCompare(transcriptionManager.currentTranscript) != .orderedSame && !isSameLang
                     let textToPlay = hasValidTranslation ? transcriptionManager.translatedTranscript : transcriptionManager.currentTranscript
                     speechPlayer.togglePlayback(text: textToPlay, languageCode: settings.targetLanguageCode)
                 } label: {
@@ -471,14 +492,25 @@ public struct DynamicNotchView: View {
         if let detected = transcriptionManager.detectedLanguageName, !detected.isEmpty {
             return detected
         }
+        if settings.selectedLanguageCode == "auto" {
+            return "Auto-Detect"
+        }
         if let match = Self.availableInputLanguages.first(where: { $0.code == settings.selectedLanguageCode }) {
             return match.name
         }
         let clean = settings.selectedLanguage.displayName.components(separatedBy: " (").first ?? settings.selectedLanguage.languageName
-        return clean.isEmpty ? "English" : clean
+        return clean.isEmpty ? "Auto-Detect" : clean
     }
 
     private var currentInputLanguageFlag: String {
+        if let detectedCode = transcriptionManager.detectedLanguageCode {
+            if let match = Self.availableInputLanguages.first(where: { $0.code.hasPrefix(detectedCode) || $0.code == detectedCode }) {
+                return match.flag
+            }
+        }
+        if settings.selectedLanguageCode == "auto" {
+            return "🌐"
+        }
         if let match = Self.availableInputLanguages.first(where: { $0.code == settings.selectedLanguageCode }) {
             return match.flag
         }
@@ -493,6 +525,18 @@ public struct DynamicNotchView: View {
             return match.name
         }
         return "Japanese"
+    }
+
+    private var primaryNotchRightStatusText: String {
+        let effectiveInput = transcriptionManager.detectedLanguageCode ?? settings.selectedLanguageCode
+        let isSameLang = settings.isSameAsTarget(inputCode: effectiveInput, targetCode: settings.targetLanguageCode)
+        if isSameLang {
+            return "Same as Input"
+        } else if !transcriptionManager.translatedTranscript.isEmpty && transcriptionManager.translatedTranscript.caseInsensitiveCompare(transcriptionManager.currentTranscript) != .orderedSame {
+            return transcriptionManager.translatedTranscript
+        } else {
+            return targetListeningStatus
+        }
     }
 
     private var currentTargetLanguageFlag: String {
@@ -541,13 +585,14 @@ public struct DynamicNotchView: View {
     }
 
     private static let availableInputLanguages: [LangOption] = [
+        LangOption(code: "auto", flag: "🌐", name: "Auto-Detect"),
         LangOption(code: "en-US", flag: "🇺🇸", name: "English"),
+        LangOption(code: "hi-IN", flag: "🇮🇳", name: "Hindi"),
         LangOption(code: "es-ES", flag: "🇪🇸", name: "Spanish"),
         LangOption(code: "fr-FR", flag: "🇫🇷", name: "French"),
         LangOption(code: "de-DE", flag: "🇩🇪", name: "German"),
         LangOption(code: "ja-JP", flag: "🇯🇵", name: "Japanese"),
         LangOption(code: "zh-CN", flag: "🇨🇳", name: "Chinese"),
-        LangOption(code: "hi-IN", flag: "🇮🇳", name: "Hindi"),
         LangOption(code: "it-IT", flag: "🇮🇹", name: "Italian"),
         LangOption(code: "ko-KR", flag: "🇰🇷", name: "Korean"),
         LangOption(code: "pt-BR", flag: "🇧🇷", name: "Portuguese"),
@@ -558,12 +603,12 @@ public struct DynamicNotchView: View {
     private static let availableTargetLanguages: [LangOption] = [
         LangOption(code: "ja", flag: "🇯🇵", name: "Japanese"),
         LangOption(code: "en", flag: "🇺🇸", name: "English"),
+        LangOption(code: "hi", flag: "🇮🇳", name: "Hindi"),
         LangOption(code: "es", flag: "🇪🇸", name: "Spanish"),
         LangOption(code: "fr", flag: "🇫🇷", name: "French"),
         LangOption(code: "de", flag: "🇩🇪", name: "German"),
         LangOption(code: "zh", flag: "🇨🇳", name: "Chinese"),
         LangOption(code: "ko", flag: "🇰🇷", name: "Korean"),
-        LangOption(code: "hi", flag: "🇮🇳", name: "Hindi"),
         LangOption(code: "it", flag: "🇮🇹", name: "Italian"),
         LangOption(code: "pt", flag: "🇧🇷", name: "Portuguese"),
         LangOption(code: "ru", flag: "🇷🇺", name: "Russian"),
@@ -579,7 +624,11 @@ public struct DynamicNotchView: View {
 
                     Button {
                         settings.selectedLanguageCode = lang.code
-                        transcriptionManager.updateLocale(Locale(identifier: lang.code))
+                        if lang.code == "auto" {
+                            transcriptionManager.updateLocale(Locale.current)
+                        } else {
+                            transcriptionManager.updateLocale(Locale(identifier: lang.code))
+                        }
                         withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
                             showInputLanguagePicker = false
                         }
@@ -604,14 +653,18 @@ public struct DynamicNotchView: View {
         .frame(height: 35)
     }
 
-    // MARK: - Quick Target Language Dropdown
+    // MARK: - Quick Target Language Dropdown (Greys out & disables same input language)
     private var quickLanguageDropdownView: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let effectiveInputCode = transcriptionManager.detectedLanguageCode ?? settings.selectedLanguageCode
+
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(Self.availableTargetLanguages, id: \.code) { lang in
-                    let isSelected: Bool = (settings.targetLanguageCode == lang.code && settings.isTranslating)
+                    let isSameAsInput = settings.isSameAsTarget(inputCode: effectiveInputCode, targetCode: lang.code)
+                    let isSelected: Bool = (settings.targetLanguageCode == lang.code && settings.isTranslating && !isSameAsInput)
 
                     Button {
+                        guard !isSameAsInput else { return }
                         settings.targetLanguageCode = lang.code
                         transcriptionManager.updateTargetLanguage(to: lang.name, languageCode: lang.code)
                         withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
@@ -626,16 +679,122 @@ public struct DynamicNotchView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4.5)
-                        .background(isSelected ? (isDarkMode ? LiveScriptTheme.Colors.warmWhite3000K.opacity(0.28) : Color(red: 0.42, green: 0.25, blue: 0.10).opacity(0.18)) : pillBackground)
-                        .foregroundStyle(isSelected ? primaryTranslatedTextColor : primaryInputTextColor)
+                        .background(
+                            isSameAsInput ? (isDarkMode ? Color.white.opacity(0.04) : Color.black.opacity(0.03)) :
+                            (isSelected ? (isDarkMode ? LiveScriptTheme.Colors.warmWhite3000K.opacity(0.28) : Color(red: 0.42, green: 0.25, blue: 0.10).opacity(0.18)) : pillBackground)
+                        )
+                        .foregroundStyle(
+                            isSameAsInput ? (isDarkMode ? Color.white.opacity(0.30) : Color.black.opacity(0.25)) :
+                            (isSelected ? primaryTranslatedTextColor : primaryInputTextColor)
+                        )
                         .clipShape(Capsule())
+                        .opacity(isSameAsInput ? 0.35 : 1.0)
                     }
+                    .disabled(isSameAsInput)
                     .buttonStyle(.plain)
                 }
             }
             .padding(.vertical, 3)
         }
         .frame(height: 35)
+    }
+}
+
+/// Elegant fading marquee ticker displaying voice command tips directly below the MacBook camera notch
+public struct CameraVoiceCommandMarqueeView: View {
+    @Bindable var transcriptionManager: TranscriptionManager
+    let isDarkMode: Bool
+
+    private struct VoiceTip: Identifiable {
+        let id: Int
+        let icon: String
+        let phrase: String
+    }
+
+    private let tips: [VoiceTip] = [
+        VoiceTip(id: 0, icon: "stop.circle.fill", phrase: "Say “stop” to pause translation"),
+        VoiceTip(id: 1, icon: "play.circle.fill", phrase: "Say “continue” to resume translation"),
+        VoiceTip(id: 2, icon: "arrow.counterclockwise.circle.fill", phrase: "Say “clear” to reset screen"),
+        VoiceTip(id: 3, icon: "power.circle.fill", phrase: "Say “quit” to exit LiveScript")
+    ]
+
+    @State private var currentIndex: Int = 0
+    @State private var timerTask: Task<Void, Never>? = nil
+
+    public init(transcriptionManager: TranscriptionManager, isDarkMode: Bool) {
+        self.transcriptionManager = transcriptionManager
+        self.isDarkMode = isDarkMode
+    }
+
+    public var body: some View {
+        ZStack {
+            if let feedback = transcriptionManager.activeVoiceCommandFeedback {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(LiveScriptTheme.Colors.translationSapphire)
+                    Text(feedback)
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(LiveScriptTheme.Colors.translationSapphire)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3.5)
+                .background(
+                    Capsule()
+                        .fill(LiveScriptTheme.Colors.translationSapphire.opacity(isDarkMode ? 0.22 : 0.12))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(LiveScriptTheme.Colors.translationSapphire.opacity(0.40), lineWidth: 0.8)
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+            } else {
+                let current = tips[currentIndex % tips.count]
+                HStack(spacing: 5) {
+                    Image(systemName: current.icon)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(isDarkMode ? LiveScriptTheme.Colors.translationSapphire : Color(red: 0.16, green: 0.52, blue: 0.87))
+
+                    Text(current.phrase)
+                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                        .foregroundStyle(isDarkMode ? Color.white.opacity(0.70) : Color.black.opacity(0.65))
+                }
+                .id(currentIndex)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3.5)
+                .background(
+                    Capsule()
+                        .fill(isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.05))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.08), lineWidth: 0.7)
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .animation(.easeInOut(duration: 0.6), value: currentIndex)
+        .animation(.easeInOut(duration: 0.3), value: transcriptionManager.activeVoiceCommandFeedback)
+        .onAppear {
+            startTimer()
+        }
+        .onDisappear {
+            timerTask?.cancel()
+            timerTask = nil
+        }
+    }
+
+    private func startTimer() {
+        timerTask?.cancel()
+        timerTask = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_800_000_000)
+                guard !Task.isCancelled else { break }
+                withAnimation(.easeInOut(duration: 0.6)) {
+                    currentIndex = (currentIndex + 1) % tips.count
+                }
+            }
+        }
     }
 }
 

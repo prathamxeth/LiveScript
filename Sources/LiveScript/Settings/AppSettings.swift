@@ -76,8 +76,20 @@ public final class AppSettings {
         !geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Checks if source and target represent the same language
+    public func isSameAsTarget(inputCode: String?, targetCode: String) -> Bool {
+        guard let input = inputCode, !input.isEmpty, input != "auto" else { return false }
+        let s = input.lowercased().components(separatedBy: "-").first ?? input.lowercased()
+        let t = targetCode.lowercased().components(separatedBy: "-").first ?? targetCode.lowercased()
+        return s == t
+    }
+
     public var isTranslating: Bool {
-        targetLanguageCode != "same" && targetLanguageCode != selectedLanguageCode
+        guard targetLanguageCode != "same" else { return false }
+        if isSameAsTarget(inputCode: selectedLanguageCode, targetCode: targetLanguageCode) {
+            return false
+        }
+        return true
     }
 
     /// Built-in bundled default Gemini API key for out-of-the-box live transcription
@@ -88,7 +100,13 @@ public final class AppSettings {
 
     private init() {
         self.hasCompletedOnboarding = UserDefaults.standard.bool(forKey: kHasCompletedOnboarding)
-        self.selectedLanguageCode = UserDefaults.standard.string(forKey: kSelectedLanguage) ?? "en-US"
+        let storedLang = UserDefaults.standard.string(forKey: kSelectedLanguage)
+        // Default to auto-detect so any language is accepted without prefilling English
+        if storedLang == nil || storedLang == "en-US" {
+            self.selectedLanguageCode = "auto"
+        } else {
+            self.selectedLanguageCode = storedLang!
+        }
         self.targetLanguageCode = UserDefaults.standard.string(forKey: kTargetLanguage) ?? "ja"
         self.hudStyle = UserDefaults.standard.string(forKey: kHUDStyle) ?? "Teleprompter"
         self.autoStartOnLaunch = UserDefaults.standard.object(forKey: kAutoStartOnLaunch) as? Bool ?? true
@@ -100,8 +118,19 @@ public final class AppSettings {
     }
 
     public var selectedLanguage: SupportedLanguage {
-        allLanguages.first(where: { $0.localeIdentifier == selectedLanguageCode }) ??
-        SupportedLanguage(id: "en-US", displayName: "English (United States)", languageName: "English", countryName: "United States", nativeName: "English", flag: "🇺🇸", localeIdentifier: "en-US")
+        if selectedLanguageCode == "auto" {
+            return SupportedLanguage(
+                id: "auto",
+                displayName: "Auto-Detect",
+                languageName: "Auto-Detect",
+                countryName: "Auto",
+                nativeName: "Auto-Detect",
+                flag: "🌐",
+                localeIdentifier: "auto"
+            )
+        }
+        return allLanguages.first(where: { $0.localeIdentifier == selectedLanguageCode }) ??
+        SupportedLanguage(id: "auto", displayName: "Auto-Detect", languageName: "Auto-Detect", countryName: "Auto", nativeName: "Auto-Detect", flag: "🌐", localeIdentifier: "auto")
     }
 
     public var targetLanguage: SupportedLanguage? {

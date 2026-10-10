@@ -63,7 +63,14 @@ public final class TranscriptionManager {
     private var silenceTimer: Task<Void, Never>?
 
     public init(locale: Locale? = nil) {
-        let resolvedLocale = locale ?? Locale(identifier: AppSettings.shared.selectedLanguageCode)
+        let resolvedLocale: Locale
+        if let loc = locale {
+            resolvedLocale = loc
+        } else if AppSettings.shared.selectedLanguageCode == "auto" {
+            resolvedLocale = Locale.current
+        } else {
+            resolvedLocale = Locale(identifier: AppSettings.shared.selectedLanguageCode)
+        }
         self.currentLocale = resolvedLocale
         self.speechRecognizer = SFSpeechRecognizer(locale: resolvedLocale)
         self.currentEngine = AppSettings.shared.transcriptionEngine
@@ -136,6 +143,12 @@ public final class TranscriptionManager {
         geminiService.setTargetLanguage(languageName)
         let code = languageCode ?? AppSettings.shared.targetLanguageCode
         let targetName = languageName ?? (AppSettings.shared.targetLanguage?.displayName ?? "Japanese")
+
+        let effectiveSourceCode = (self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode)
+        if AppSettings.shared.isSameAsTarget(inputCode: effectiveSourceCode, targetCode: code) {
+            self.translatedTranscript = ""
+            return
+        }
 
         if !currentTranscript.isEmpty, AppSettings.shared.isTranslating {
             translationTask?.cancel()
@@ -357,7 +370,7 @@ public final class TranscriptionManager {
         // 1. Spoken input text ALWAYS displays instantly in its native language!
         self.currentTranscript = trimmed
 
-        // Detect language dynamically if speech is coherent
+        // Detect language dynamically if speech is coherent (Hindi, Spanish, French, German, Japanese, Chinese, etc.)
         if trimmed.count >= 3 {
             let recognizer = NLLanguageRecognizer()
             recognizer.processString(trimmed)
@@ -368,11 +381,19 @@ public final class TranscriptionManager {
                 if let name = englishLocale.localizedString(forLanguageCode: code), !name.isEmpty {
                     self.detectedLanguageName = name
                 }
+
+                // If input and target languages are the same, translation is not needed
+                if AppSettings.shared.isSameAsTarget(inputCode: code, targetCode: AppSettings.shared.targetLanguageCode) {
+                    self.translatedTranscript = ""
+                }
             }
         }
 
         // 2. Simultaneous streaming translation:
-        if AppSettings.shared.isTranslating {
+        let effectiveInputCode = self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode
+        let isSameLanguage = AppSettings.shared.isSameAsTarget(inputCode: effectiveInputCode, targetCode: AppSettings.shared.targetLanguageCode)
+
+        if AppSettings.shared.isTranslating && !isSameLanguage {
             let targetCode = AppSettings.shared.targetLanguageCode
 
             // Stage A: 0ms Instant Cache / Lexical Translation (Simultaneous with live voice!)
@@ -387,6 +408,8 @@ public final class TranscriptionManager {
 
             // Stage B: High-speed streaming neural translation across any language pair
             dispatchIntelligentTranslation(for: trimmed, isFinal: isFinal)
+        } else if isSameLanguage {
+            self.translatedTranscript = ""
         }
 
         resetSilenceTimer()
@@ -404,6 +427,12 @@ public final class TranscriptionManager {
         let sourceCode = self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode
         let targetLang = AppSettings.shared.targetLanguage?.languageName ?? AppSettings.shared.targetLanguage?.displayName ?? "Japanese"
         let targetCode = AppSettings.shared.targetLanguageCode
+
+        // Do not translate if input and output languages match
+        guard !AppSettings.shared.isSameAsTarget(inputCode: sourceCode, targetCode: targetCode) else {
+            self.translatedTranscript = ""
+            return
+        }
 
         translationSequence += 1
         let seq = translationSequence
