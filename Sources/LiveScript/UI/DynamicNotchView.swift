@@ -92,7 +92,7 @@ public struct DynamicNotchView: View {
                 }
                 .padding(.horizontal, isExpanded ? 18 : 12)
                 .padding(.top, 4)
-                .padding(.bottom, isExpanded ? 18 : 4)
+                .padding(.bottom, isExpanded ? 12 : 4)
                 .frame(width: targetWidth)
                 .frame(minHeight: isExpanded ? nil : collapsedHeight)
                 .background(notchBackground)
@@ -200,29 +200,33 @@ public struct DynamicNotchView: View {
             style: .continuous
         )
 
-        ZStack {
-            if let nsImg = notchBackgroundImage {
-                Image(nsImage: nsImg)
-                    .resizable()
-                    .scaledToFill()
-                    .overlay {
-                        if isDarkMode {
-                            // Dark shade of Image 2: obsidian veil over the warm radial vignette
-                            Color.black.opacity(0.85)
-                        } else {
-                            // Light mode: pristine warm cream Image 2 with subtle gentle softening
-                            Color.white.opacity(0.06)
+        GeometryReader { geo in
+            ZStack {
+                if let nsImg = notchBackgroundImage {
+                    Image(nsImage: nsImg)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .overlay {
+                            if isDarkMode {
+                                // Dark shade of Image 2: obsidian veil over the warm radial vignette
+                                Color.black.opacity(0.85)
+                            } else {
+                                // Light mode: pristine warm cream Image 2 with subtle gentle softening
+                                Color.white.opacity(0.06)
+                            }
                         }
-                    }
-            } else {
-                if isDarkMode {
-                    Color.black
                 } else {
-                    Color(red: 0.96, green: 0.94, blue: 0.91)
+                    if isDarkMode {
+                        Color.black
+                    } else {
+                        Color(red: 0.96, green: 0.94, blue: 0.91)
+                    }
                 }
             }
+            .clipShape(shape)
         }
-        .clipShape(shape)
     }
 
     // MARK: - Primary Notch Bar (Collapsed State: Video Frame 0)
@@ -365,12 +369,12 @@ public struct DynamicNotchView: View {
         .padding(.top, 4)
     }
 
-    // MARK: - Audio Options (MIC, SYS, BOTH with Adaptive Pill Styling)
+    // MARK: - Audio Options (MIC, SYSTEM, BOTH with Warm White Selection & No Outer Pill)
     private var audioSourceToggleBar: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 5) {
             ForEach([
                 (AudioInputSource.microphone, "MIC"),
-                (AudioInputSource.systemAudio, "SYS"),
+                (AudioInputSource.systemAudio, "SYSTEM"),
                 (AudioInputSource.combined, "BOTH")
             ], id: \.0) { source, label in
                 let isSelected = (audioCaptureManager.activeSource == source)
@@ -379,62 +383,47 @@ public struct DynamicNotchView: View {
                     audioCaptureManager.startCapture(source: source)
                 } label: {
                     Text(label)
-                        .font(.system(size: 9.5, weight: isSelected ? .bold : .semibold, design: .monospaced))
-                        .foregroundStyle(isSelected ? primaryInputTextColor : secondaryInputTextColor)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
+                        .font(.system(size: 10, weight: isSelected ? .bold : .medium, design: .rounded))
+                        .foregroundStyle(isSelected ? primaryTranslatedTextColor : secondaryInputTextColor)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
                         .background(
-                            isSelected ? pillSelectedBackground : pillBackground
+                            isSelected ? (isDarkMode ? LiveScriptTheme.Colors.warmWhite3000K.opacity(0.18) : Color(red: 0.42, green: 0.25, blue: 0.10).opacity(0.12)) : pillBackground
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(isSelected ? primaryTranslatedTextColor.opacity(0.40) : Color.clear, lineWidth: 1)
                         )
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(2)
-        .background(pillBackground)
-        .clipShape(Capsule())
     }
 
-    // MARK: - Language Translation Selector
+    // MARK: - Language Translation Selector (Direct Dropdown Pill)
     private var languageSelectionPillBar: some View {
-        HStack(spacing: 5) {
-            // Input Language label
-            Text("Auto")
-                .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                .foregroundStyle(primaryInputTextColor)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(pillBackground)
-                .clipShape(Capsule())
-
-            Text("➔")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(primaryTranslatedTextColor)
-
-            // Output Language Menu Button
-            Button {
-                withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
-                    showLanguagePicker.toggle()
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Text(settings.isTranslating ? "\(currentTargetLanguageFlag) \(currentTargetLanguageDisplayName)" : "Original")
-                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(primaryTranslatedTextColor)
-
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(secondaryTranslatedTextColor)
-                        .rotationEffect(.degrees(showLanguagePicker ? 180 : 0))
-                }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(pillBackground)
-                .clipShape(Capsule())
+        Button {
+            withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
+                showLanguagePicker.toggle()
             }
-            .buttonStyle(.plain)
+        } label: {
+            HStack(spacing: 5) {
+                Text(settings.isTranslating ? "\(currentTargetLanguageFlag) \(currentTargetLanguageDisplayName)" : "Original")
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(primaryTranslatedTextColor)
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(secondaryTranslatedTextColor)
+                    .rotationEffect(.degrees(showLanguagePicker ? 180 : 0))
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(pillBackground)
+            .clipShape(Capsule())
         }
+        .buttonStyle(.plain)
     }
 
     private var detectedOrInputLanguageName: String {
