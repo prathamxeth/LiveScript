@@ -370,6 +370,7 @@ public final class TranscriptionManager {
             } else if !langName.isEmpty {
                 self.detectedLanguageName = langName
             }
+            adaptLocaleForDetectedLanguage(baseCode)
         } else if !langName.isEmpty {
             self.detectedLanguageName = langName
         }
@@ -412,6 +413,40 @@ public final class TranscriptionManager {
         }
     }
 
+    private func hasNativeScript(_ text: String) -> Bool {
+        return text.unicodeScalars.contains { scalar in
+            (scalar.value >= 0x0900 && scalar.value <= 0x097F) || // Devanagari
+            (scalar.value >= 0x4E00 && scalar.value <= 0x9FFF) || // CJK Hanzi
+            (scalar.value >= 0x3040 && scalar.value <= 0x30FF) || // Japanese Kana
+            (scalar.value >= 0xAC00 && scalar.value <= 0xD7A3) || // Korean Hangul
+            (scalar.value >= 0x0600 && scalar.value <= 0x06FF) || // Arabic
+            (scalar.value >= 0x0400 && scalar.value <= 0x04FF)    // Cyrillic
+        }
+    }
+
+    /// Adaptively switches Apple Speech recognizer locale to capture incoming speech with 0ms native latency
+    private func adaptLocaleForDetectedLanguage(_ code: String) {
+        let base = code.components(separatedBy: "-").first?.lowercased() ?? code.lowercased()
+        let targetLocaleId: String?
+        switch base {
+        case "hi": targetLocaleId = "hi-IN"
+        case "es": targetLocaleId = "es-ES"
+        case "zh": targetLocaleId = "zh-CN"
+        case "de": targetLocaleId = "de-DE"
+        case "fr": targetLocaleId = "fr-FR"
+        case "ja": targetLocaleId = "ja-JP"
+        case "it": targetLocaleId = "it-IT"
+        case "ru": targetLocaleId = "ru-RU"
+        case "ar": targetLocaleId = "ar-SA"
+        case "en": targetLocaleId = "en-US"
+        default: targetLocaleId = nil
+        }
+        guard let targetId = targetLocaleId, currentLocale.identifier != targetId else { return }
+        if SFSpeechRecognizer.supportedLocales().contains(where: { $0.identifier == targetId }) {
+            updateLocale(Locale(identifier: targetId))
+        }
+    }
+
     /// Publishes Apple Speech transcript updates instantly with zero throttle latency
     private func handleTranscriptResult(text: String, isFinal: Bool) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -425,6 +460,14 @@ public final class TranscriptionManager {
         if isPaused { return }
 
         self.isSpeaking = true
+
+        // If currentTranscript already contains native non-Latin script, don't overwrite with English Romanized partials
+        if hasNativeScript(self.currentTranscript) && !hasNativeScript(trimmed) {
+            dispatchIntelligentTranslation(for: trimmed, isFinal: isFinal)
+            resetSilenceTimer()
+            return
+        }
+
         // 1. Spoken input text displays immediately
         self.currentTranscript = trimmed
 
@@ -432,6 +475,7 @@ public final class TranscriptionManager {
         if let direct = IntelligentTranslationService.shared.detectScriptDirectly(for: trimmed) {
             self.detectedLanguageCode = direct.code
             self.detectedLanguageName = direct.name
+            adaptLocaleForDetectedLanguage(direct.code)
         }
 
         // 2. Dynamic Streaming Translation & Automatic Language Recognition
@@ -507,13 +551,12 @@ public final class TranscriptionManager {
                 if let name = englishLocale.localizedString(forLanguageCode: baseCode), !name.isEmpty {
                     self.detectedLanguageName = name
                 }
+                self.adaptLocaleForDetectedLanguage(baseCode)
             }
 
             // 2. Transliterate Romanized speech to native script (e.g. "tum kya..." -> "तुम क्या कर रहे हो", "ni hao" -> "你好")
             if let native = result.nativeTranscript, !native.isEmpty {
-                if self.currentTranscript == text || self.currentTranscript.caseInsensitiveCompare(text) == .orderedSame {
-                    self.currentTranscript = native
-                }
+                self.currentTranscript = native
             }
 
             // 3. Update translated transcript
@@ -539,12 +582,11 @@ public final class TranscriptionManager {
                 if let name = detectedName {
                     self.detectedLanguageName = name
                 }
+                self.adaptLocaleForDetectedLanguage(baseCode)
             }
 
             if let native = nativeTranscript, !native.isEmpty {
-                if self.currentTranscript == text || self.currentTranscript.caseInsensitiveCompare(text) == .orderedSame {
-                    self.currentTranscript = native
-                }
+                self.currentTranscript = native
             }
         }
     }

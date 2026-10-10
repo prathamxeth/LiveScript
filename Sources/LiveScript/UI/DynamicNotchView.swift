@@ -298,14 +298,14 @@ public struct DynamicNotchView: View {
                 quickLanguageDropdownView
             }
 
-            // 2. Camera Voice Command Marquee displayed directly below Mac camera
+            // 2. Camera Voice Command Marquee displayed directly below Mac camera (offset +5dp)
             HStack {
                 Spacer()
                 CameraVoiceCommandMarqueeView(
                     transcriptionManager: transcriptionManager,
                     isDarkMode: isDarkMode
                 )
-                .offset(y: 0)
+                .offset(y: 5)
                 Spacer()
             }
             .padding(.top, -4)
