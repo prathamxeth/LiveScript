@@ -241,7 +241,7 @@ public final class TranscriptionManager {
                 if let error = error {
                     let nsError = error as NSError
                     print("Apple Speech notice [\(nsError.code)]: \(error.localizedDescription)")
-                    if self.isRunning {
+                    if nsError.code == 203 || nsError.code == 1700 || nsError.code == 1110 || nsError.domain == "kAFAssistantErrorDomain" {
                         self.debounceRestartRecognition()
                     }
                 } else if result?.isFinal ?? false {
@@ -439,17 +439,22 @@ public final class TranscriptionManager {
 
         if isPaused { return }
 
+        let wasSpeaking = self.isSpeaking
         self.isSpeaking = true
 
-        // If currentTranscript already contains native non-Latin script, don't overwrite with English Romanized partials
-        if hasNativeScript(self.currentTranscript) && !hasNativeScript(trimmed) {
+        // 1. Spoken input text displays immediately with zero lag
+        if !wasSpeaking {
+            self.currentTranscript = trimmed
+        } else if hasNativeScript(self.currentTranscript) && !hasNativeScript(trimmed) {
+            if trimmed.count > self.currentTranscript.count + 4 {
+                self.currentTranscript = trimmed
+            }
             dispatchIntelligentTranslation(for: trimmed, isFinal: isFinal)
             resetSilenceTimer()
             return
+        } else {
+            self.currentTranscript = trimmed
         }
-
-        // 1. Spoken input text displays immediately
-        self.currentTranscript = trimmed
 
         // Detect spoken language across Unicode scripts, foreign lexicon, and linguistic models
         if let detected = IntelligentTranslationService.shared.detectSpokenLanguage(text: trimmed) {
