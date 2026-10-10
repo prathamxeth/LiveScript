@@ -158,10 +158,10 @@ public struct InNotchOnboardingView: View {
         }
     }
 
-    // MARK: - Step 2: "Ready to Translate" (Clean & Minimal)
+    // MARK: - Step 2: "Ready to Translate?" (Clean & Minimal)
     private var step2ReadyView: some View {
         VStack(spacing: 8) {
-            Text("Ready to Translate")
+            Text("Ready to Translate?")
                 .font(.system(size: 16.5, weight: .bold))
                 .foregroundStyle(primaryTextColor)
                 .multilineTextAlignment(.center)
