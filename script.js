@@ -454,65 +454,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Apple Light / Dark Liquid Glass Theme Controller
-  function initThemeToggle() {
-    const themeBtn = document.getElementById('theme-toggle-btn');
-    const themeLabel = document.getElementById('theme-toggle-label');
-
-    function getSystemTheme() {
-      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
-
-    function applyTheme(theme, save = true) {
-      document.documentElement.setAttribute('data-theme', theme);
-      if (themeLabel) {
-        themeLabel.textContent = theme === 'dark' ? 'Dark' : 'Light';
-      }
-      if (themeBtn) {
-        themeBtn.setAttribute('title', `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`);
-        themeBtn.setAttribute('aria-label', `Current mode: ${theme}. Click to switch to ${theme === 'dark' ? 'Light' : 'Dark'} mode`);
-      }
-      if (save) {
-        try {
-          localStorage.setItem('livescript-theme', theme);
-        } catch (e) {
-          // ignore localStorage storage errors
-        }
-      }
-    }
-
-    // Determine initial theme: saved preference -> system preference
-    let savedTheme = null;
-    try {
-      savedTheme = localStorage.getItem('livescript-theme');
-    } catch (e) {}
-
-    const initialTheme = (savedTheme === 'dark' || savedTheme === 'light') ? savedTheme : getSystemTheme();
-    applyTheme(initialTheme, false);
-
-    if (themeBtn) {
-      themeBtn.addEventListener('click', () => {
-        const current = document.documentElement.getAttribute('data-theme') || getSystemTheme();
-        const next = current === 'dark' ? 'light' : 'dark';
-        applyTheme(next, true);
-      });
-    }
-
-    // Listen for OS scheme changes if user hasn't overridden
-    if (window.matchMedia) {
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-        try {
-          if (!localStorage.getItem('livescript-theme')) {
-            applyTheme(e.matches ? 'dark' : 'light', false);
-          }
-        } catch (err) {}
-      });
-    }
-  }
-
   // Initial State (Slide 0: WhatsApp)
   setSlide(0, false);
   initFloatingDownloadPill();
-  initThemeToggle();
 });
 
