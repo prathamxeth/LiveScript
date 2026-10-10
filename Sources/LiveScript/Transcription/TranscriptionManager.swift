@@ -1,0 +1,512 @@
+import Foundation
+import AppKit
+import Speech
+import Observation
+import AVFoundation
+import CoreMedia
+
+/// Entry in the rolling transcription history
+public struct TranscriptEntry: Identifiable, Sendable {
+    public let id = UUID()
+    public let text: String
+    public let timestamp: Date
+    public let sourceAppName: String?
+
+    public init(text: String, timestamp: Date = Date(), sourceAppName: String? = nil) {
+        self.text = text
+        self.timestamp = timestamp
+        self.sourceAppName = sourceAppName
+    }
+}
+
+/// Core speech-to-text pipeline utilizing Apple's Speech framework with on-device optimization & graceful fallback
+@Observable
+@MainActor
+public final class TranscriptionManager {
+    // MARK: - Published State
+    public var currentTranscript: String = ""
+    public var lastTranscript: String = ""
+    public var translatedTranscript: String = ""
+    public var isSpeaking: Bool = false
+    public var isPaused: Bool = false
+    public var activeSourceApp: String? = nil
+    public var audioLevel: Float = 0.0
+    public var history: [TranscriptEntry] = []
+    public var isRunning: Bool = false
+    public var statusMessage: String = "Ready"
+    public var activeVoiceCommandFeedback: String? = nil
+
+    /// The active display text: either real-time translation or raw transcription
+    public var effectiveDisplayText: String {
+        if AppSettings.shared.isTranslating && !translatedTranscript.isEmpty {
+            return translatedTranscript
+        }
+        return currentTranscript
+    }
+
+    // MARK: - Internal Engine Components
+    public private(set) var currentLocale: Locale
+    private var speechRecognizer: SFSpeechRecognizer?
+    private let requestLock = NSLock()
+    private let geminiService = GeminiLiveService()
+
+    @ObservationIgnored
+    private nonisolated(unsafe) var currentEngine: TranscriptionEngine = .appleSpeech
+
+    @ObservationIgnored
+    private nonisolated(unsafe) var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+
+    private var silenceTimer: Task<Void, Never>?
+
+    public init(locale: Locale? = nil) {
+        let resolvedLocale = locale ?? Locale(identifier: AppSettings.shared.selectedLanguageCode)
+        self.currentLocale = resolvedLocale
+        self.speechRecognizer = SFSpeechRecognizer(locale: resolvedLocale)
+        self.currentEngine = AppSettings.shared.transcriptionEngine
+        setupGeminiCallbacks()
+    }
+
+    private func setupGeminiCallbacks() {
+        geminiService.onTranscriptUpdate = { [weak self] text, isTurnComplete in
+            Task { @MainActor in
+                guard let self = self else { return }
+                if !text.isEmpty {
+                    self.handleGeminiTranscriptDelta(delta: text, isTurnComplete: isTurnComplete)
+                } else if isTurnComplete {
+                    self.finalizeSpeechTurn()
+                }
+            }
+        }
+
+        geminiService.onError = { [weak self] errorMessage in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.statusMessage = "Gemini unavailable. Falling back to Apple Speech."
+                if self.currentEngine == .geminiLive && self.isRunning {
+                    self.currentEngine = .appleSpeech
+                    self.setupRecognitionSession()
+                }
+            }
+        }
+
+        geminiService.onStatusUpdate = { [weak self] status in
+            Task { @MainActor in
+                self?.statusMessage = status
+            }
+        }
+    }
+
+    /// Dynamically switches the transcription engine (Apple vs Gemini Live)
+    public func switchEngine(_ engine: TranscriptionEngine) {
+        AppSettings.shared.transcriptionEngine = engine
+        self.currentEngine = engine
+        if isRunning {
+            stopTranscription()
+            startTranscription(sourceApp: activeSourceApp)
+        }
+    }
+
+    /// Dynamically switches the transcription language and seamlessly restarts recognition
+    public func updateLocale(_ newLocale: Locale) {
+        guard newLocale.identifier != currentLocale.identifier else { return }
+        self.currentLocale = newLocale
+        self.speechRecognizer = SFSpeechRecognizer(locale: newLocale)
+        self.statusMessage = "Switched to \(newLocale.identifier)"
+
+        if isRunning && self.currentEngine == .appleSpeech {
+            restartRecognitionSession()
+        }
+    }
+
+    /// Requests authorization for Speech Recognition and returns granted status safely across thread boundaries
+    nonisolated public func requestSpeechAuthorization() async -> Bool {
+        await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { authStatus in
+                continuation.resume(returning: authStatus == .authorized)
+            }
+        }
+    }
+
+    /// Updates target language for Gemini real-time translation and immediately re-translates any active transcript
+    public func updateTargetLanguage(to languageName: String?, languageCode: String? = nil) {
+        geminiService.setTargetLanguage(languageName)
+        let code = languageCode ?? AppSettings.shared.targetLanguageCode
+        let targetName = languageName ?? (AppSettings.shared.targetLanguage?.displayName ?? "Japanese")
+
+        if !currentTranscript.isEmpty, AppSettings.shared.isTranslating {
+            translationTask?.cancel()
+            translationTask = Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                let translated = await IntelligentTranslationService.shared.translate(
+                    text: self.currentTranscript,
+                    sourceLanguage: "English",
+                    targetLanguage: targetName,
+                    targetCode: code
+                )
+                if !Task.isCancelled && !translated.isEmpty {
+                    self.translatedTranscript = translated
+                }
+            }
+        }
+    }
+
+    /// Starts transcription pipeline
+    public func startTranscription(sourceApp: String? = nil) {
+        stopTranscription()
+
+        self.activeSourceApp = sourceApp
+        self.isRunning = true
+        self.currentEngine = AppSettings.shared.transcriptionEngine
+
+        // Always initialize zero-latency on-device Apple Speech stream
+        self.statusMessage = "Live • 0-2ms Stream Active"
+        setupRecognitionSession()
+
+        // Simultaneously launch background neural translation via Gemini Live
+        if AppSettings.shared.hasValidGeminiKey {
+            let targetName = AppSettings.shared.isTranslating ? (AppSettings.shared.targetLanguage?.displayName ?? "Spanish") : "Original"
+            geminiService.setTargetLanguage(targetName)
+            geminiService.start(apiKey: AppSettings.shared.geminiAPIKey)
+        }
+    }
+
+    /// Initializes an Apple Speech recognition session configured for ultra-low latency streaming across all languages
+    private func setupRecognitionSession() {
+        guard let recognizer = speechRecognizer else {
+            self.statusMessage = "Speech recognizer not supported for \(currentLocale.identifier)"
+            return
+        }
+
+        guard recognizer.isAvailable else {
+            self.statusMessage = "Speech service currently unavailable"
+            return
+        }
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        } else {
+            request.requiresOnDeviceRecognition = false
+        }
+        request.shouldReportPartialResults = true
+        request.addsPunctuation = true
+        request.taskHint = .dictation
+
+        requestLock.lock()
+        self.recognitionRequest = request
+        requestLock.unlock()
+
+        self.recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            guard let self = self else { return }
+
+            Task { @MainActor in
+                if let result = result {
+                    let text = result.bestTranscription.formattedString
+                    self.handleTranscriptResult(text: text, isFinal: result.isFinal)
+                }
+
+                if let error = error {
+                    let nsError = error as NSError
+                    print("Apple Speech notice [\(nsError.code)]: \(error.localizedDescription)")
+                    if nsError.code == 203 || nsError.code == 1700 || nsError.code == 1110 || nsError.domain == "kAFAssistantErrorDomain" {
+                        self.debounceRestartRecognition()
+                    }
+                } else if result?.isFinal ?? false {
+                    self.debounceRestartRecognition()
+                }
+            }
+        }
+    }
+
+    /// Appends incoming microphone AVAudioPCMBuffer directly to speech recognition request on audio thread
+    nonisolated public func appendPCMBuffer(_ buffer: AVAudioPCMBuffer) {
+        geminiService.appendPCMBuffer(buffer)
+
+        requestLock.lock()
+        let req = self.recognitionRequest
+        requestLock.unlock()
+        req?.append(buffer)
+    }
+
+    /// Appends incoming ScreenCaptureKit CMSampleBuffer directly to speech recognition request
+    nonisolated public func appendSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
+        geminiService.appendSampleBuffer(sampleBuffer)
+
+        requestLock.lock()
+        let req = self.recognitionRequest
+        requestLock.unlock()
+        req?.appendAudioSampleBuffer(sampleBuffer)
+    }
+
+    /// Updates translated text from real-time translation session
+    public func updateTranslatedText(_ text: String) {
+        self.translatedTranscript = text
+    }
+
+    /// Checks for user voice commands like "stop", "resume", "quit", "clear".
+    /// Returns true if a voice command was intercepted and executed.
+    public func processVoiceCommands(in rawText: String) -> Bool {
+        let cleaned = rawText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".,!?:;\"'"))
+
+        // 1. QUIT Command ("quit", "quit app", "exit", "exit app", "close app")
+        let quitCommands = ["quit", "quit app", "exit", "exit app", "close app", "quit livescript", "exit livescript"]
+        if quitCommands.contains(cleaned) || cleaned.hasSuffix(" quit") || cleaned.hasSuffix(" exit") {
+            showVoiceCommandFeedback("Quitting LiveScript...")
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                NSApplication.shared.terminate(nil)
+            }
+            return true
+        }
+
+        // 2. STOP / PAUSE Command ("stop", "pause", "stop translation", "pause translation")
+        let stopCommands = ["stop", "pause", "stop translation", "pause translation", "stop listening", "pause transcription"]
+        if stopCommands.contains(cleaned) || cleaned.hasSuffix(" stop") || cleaned.hasSuffix(" pause") {
+            self.isPaused = true
+            self.statusMessage = "Paused (Say 'resume' to continue)"
+            showVoiceCommandFeedback("Translation Stopped")
+            return true
+        }
+
+        // 3. RESUME / START Command ("resume", "start", "continue", "resume translation", "start translation")
+        let resumeCommands = ["resume", "start", "continue", "resume translation", "start translation", "start listening"]
+        if resumeCommands.contains(cleaned) || cleaned.hasSuffix(" resume") || cleaned.hasSuffix(" start") {
+            self.isPaused = false
+            self.statusMessage = "Translating Live"
+            showVoiceCommandFeedback("Translation Resumed")
+            return true
+        }
+
+        // 4. CLEAR Command ("clear", "clear screen", "clear text", "reset")
+        let clearCommands = ["clear", "clear screen", "clear text", "reset"]
+        if clearCommands.contains(cleaned) {
+            self.currentTranscript = ""
+            self.translatedTranscript = ""
+            showVoiceCommandFeedback("Screen Cleared")
+            return true
+        }
+
+        return false
+    }
+
+    public func showVoiceCommandFeedback(_ message: String) {
+        self.activeVoiceCommandFeedback = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if self.activeVoiceCommandFeedback == message {
+                self.activeVoiceCommandFeedback = nil
+            }
+        }
+    }
+
+    private var translationTask: Task<Void, Never>? = nil
+
+    /// Handles incremental streaming text chunks from Gemini Live
+    private func handleGeminiTranscriptDelta(delta: String, isTurnComplete: Bool) {
+        let cleanDelta = delta.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanDelta.isEmpty else { return }
+
+        if processVoiceCommands(in: cleanDelta) {
+            return
+        }
+
+        if isPaused { return }
+
+        self.isSpeaking = true
+        // Spoken input text stays in its own language; only update translated text!
+        self.translatedTranscript = cleanDelta
+
+        resetSilenceTimer()
+
+        if isTurnComplete {
+            finalizeSpeechTurn()
+        }
+    }
+
+    /// Publishes Apple Speech transcript updates instantly with zero throttle latency
+    private func handleTranscriptResult(text: String, isFinal: Bool) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        // Intercept user voice commands immediately
+        if processVoiceCommands(in: trimmed) {
+            return
+        }
+
+        if isPaused { return }
+
+        self.isSpeaking = true
+        // 1. Spoken input text ALWAYS displays instantly in its native language!
+        self.currentTranscript = trimmed
+
+        // 2. Simultaneous streaming translation:
+        if AppSettings.shared.isTranslating {
+            let targetCode = AppSettings.shared.targetLanguageCode
+
+            // Stage A: 0ms Instant Cache / Lexical Translation (Simultaneous with live voice!)
+            if let cached = IntelligentTranslationService.shared.getCached(trimmed, targetCode: targetCode) {
+                self.translatedTranscript = cached
+            } else {
+                let instant = InstantTranslationEngine.shared.translateStream(text: trimmed, targetLocale: targetCode)
+                if !instant.isEmpty && instant.caseInsensitiveCompare(trimmed) != .orderedSame {
+                    self.translatedTranscript = instant
+                }
+            }
+
+            // Stage B: High-speed streaming neural translation
+            dispatchIntelligentTranslation(for: trimmed, isFinal: isFinal)
+        }
+
+        resetSilenceTimer()
+    }
+
+    private var translationSequence: Int = 0
+    private var latestCompletedSequence: Int = 0
+
+    private func dispatchIntelligentTranslation(for text: String, isFinal: Bool) {
+        guard IntelligentTranslationService.shared.isEligibleForTranslation(text, isFinal: isFinal) else {
+            return
+        }
+
+        let targetLang = AppSettings.shared.targetLanguage?.languageName ?? AppSettings.shared.targetLanguage?.displayName ?? "German"
+        let targetCode = AppSettings.shared.targetLanguageCode
+
+        translationSequence += 1
+        let seq = translationSequence
+
+        Task { @MainActor [weak self] in
+            guard let self = self, self.isRunning else { return }
+
+            let translated = await IntelligentTranslationService.shared.translate(
+                text: text,
+                sourceLanguage: "English",
+                targetLanguage: targetLang,
+                targetCode: targetCode
+            )
+
+            guard self.isRunning else { return }
+            // Ensure monotonic updates: newer speech results always update the UI immediately
+            if seq >= self.latestCompletedSequence && !translated.isEmpty && translated.caseInsensitiveCompare(text) != .orderedSame {
+                self.latestCompletedSequence = seq
+                self.translatedTranscript = translated
+            }
+        }
+    }
+
+    private func resetSilenceTimer() {
+        silenceTimer?.cancel()
+        silenceTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self?.finalizeSpeechTurn()
+            }
+        }
+    }
+
+    private func finalizeSpeechTurn() {
+        self.isSpeaking = false
+        // Keep displayed converted text permanently on screen — do NOT clear it on silence!
+        // Dispatch final neural translation refinement for the completed sentence
+        if !self.currentTranscript.isEmpty && AppSettings.shared.isTranslating {
+            self.dispatchIntelligentTranslation(for: self.currentTranscript, isFinal: true)
+        }
+        // CRITICAL: NEVER destroy or restart speech recognition on silence pauses!
+        // Apple SFSpeechRecognitionTask listens continuously to incoming audio buffers.
+    }
+
+    private func commitToHistory(text: String) {
+        // No saving to history: keep displaying text purely on screen
+    }
+
+    private var isRestartingRecognition = false
+    private var lastRestartTimestamp: TimeInterval = 0
+
+    /// Safely reconnects Apple Speech recognition when the engine reaches audio stream limits (e.g. 60s timeout or error 203)
+    private func debounceRestartRecognition() {
+        guard isRunning, !isRestartingRecognition else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        if now - lastRestartTimestamp < 1.0 {
+            return
+        }
+        isRestartingRecognition = true
+        lastRestartTimestamp = now
+
+        Task { @MainActor [weak self] in
+            guard let self = self, self.isRunning else { return }
+
+            self.requestLock.withLock {
+                self.recognitionRequest?.endAudio()
+                self.recognitionRequest = nil
+            }
+
+            self.recognitionTask?.cancel()
+            self.recognitionTask = nil
+
+            // 120ms pause for assistantd / CoreAudio to release resources cleanly
+            try? await Task.sleep(nanoseconds: 120_000_000)
+
+            guard self.isRunning else {
+                self.isRestartingRecognition = false
+                return
+            }
+
+            self.setupRecognitionSession()
+            self.isRestartingRecognition = false
+        }
+    }
+
+    private func restartRecognitionSession() {
+        guard isRunning else { return }
+
+        if !currentTranscript.isEmpty {
+            commitToHistory(text: currentTranscript)
+            currentTranscript = ""
+            translatedTranscript = ""
+        }
+
+        debounceRestartRecognition()
+    }
+
+    /// Updates real-time audio amplitude for waveform equalizer
+    public func updateAudioLevel(_ level: Float) {
+        self.audioLevel = level
+    }
+
+    /// Stops transcription session
+    public func stopTranscription() {
+        isRunning = false
+        isSpeaking = false
+        silenceTimer?.cancel()
+        silenceTimer = nil
+
+        geminiService.stop()
+
+        requestLock.lock()
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        requestLock.unlock()
+
+        recognitionTask?.cancel()
+        recognitionTask = nil
+
+        if !currentTranscript.isEmpty {
+            commitToHistory(text: currentTranscript)
+        }
+
+        currentTranscript = ""
+        translatedTranscript = ""
+        statusMessage = "Paused"
+    }
+
+    /// Clears transcript and history
+    public func clearHistory() {
+        history.removeAll()
+        currentTranscript = ""
+        translatedTranscript = ""
+    }
+}

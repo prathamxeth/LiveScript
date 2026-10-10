@@ -1,0 +1,32 @@
+# Xcode and Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+
+# Binaries and Distribution Archives
+*.app
+*.dmg
+*.zip
+*.pkg
+.dmg_staging/
+
+# macOS System Files
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+
+# Logs and Scratch
+*.log
+*.tmp
+scratch/
+
+# IDE / Editor configuration
+.vscode/
+.idea/
+.cursor/
+.mcp.json
