@@ -98,6 +98,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  let isNavigating = false;
+  let navTargetIdx = null;
+
   // 2. Scroll Driver with Sweep Line
   function onScroll() {
     const scrollY = window.scrollY;
@@ -121,6 +124,13 @@ document.addEventListener('DOMContentLoaded', () => {
       sweepLine.style.transform = `translateY(${sweepY}vh)`;
     }
 
+    if (isNavigating) {
+      if (Math.abs(rawProgress - navTargetIdx) < 0.08 || scrollY <= 2 || scrollY >= docH - 2) {
+        isNavigating = false;
+      }
+      return;
+    }
+
     if (activeIdx !== currentSlideIndex) {
       setSlide(activeIdx, true);
     }
@@ -128,33 +138,55 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.addEventListener('scroll', onScroll, { passive: true });
 
+  // Precise Navigation Controller
+  function navigateToSlide(targetIdx) {
+    const windowH = window.innerHeight;
+    const docH = document.documentElement.scrollHeight - windowH;
+
+    isNavigating = true;
+    navTargetIdx = targetIdx;
+
+    setSlide(targetIdx, true);
+
+    if (docH > 0) {
+      const targetScrollY = (targetIdx / 3) * docH;
+      window.scrollTo({
+        top: targetScrollY,
+        behavior: 'smooth'
+      });
+    }
+
+    setTimeout(() => {
+      isNavigating = false;
+    }, 700);
+  }
+
   // 3. Top Navigation Clicks
   navItems.forEach(item => {
     item.addEventListener('click', () => {
       const targetIdx = parseInt(item.dataset.slide, 10);
-      const targetStep = document.getElementById(`step-${targetIdx}`);
-      if (targetStep) {
-        window.scrollTo({
-          top: targetStep.offsetTop,
-          behavior: 'smooth'
-        });
-      }
+      navigateToSlide(targetIdx);
     });
   });
+
+  const brandLogo = document.getElementById('brand-logo');
+  if (brandLogo) {
+    brandLogo.addEventListener('click', () => {
+      navigateToSlide(0);
+    });
+  }
 
   // 4. Keyboard Navigation (Arrow Keys)
   window.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'PageDown') {
       if (currentSlideIndex < 3) {
         e.preventDefault();
-        const nextStep = document.getElementById(`step-${currentSlideIndex + 1}`);
-        if (nextStep) window.scrollTo({ top: nextStep.offsetTop, behavior: 'smooth' });
+        navigateToSlide(currentSlideIndex + 1);
       }
     } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
       if (currentSlideIndex > 0) {
         e.preventDefault();
-        const prevStep = document.getElementById(`step-${currentSlideIndex - 1}`);
-        if (prevStep) window.scrollTo({ top: prevStep.offsetTop, behavior: 'smooth' });
+        navigateToSlide(currentSlideIndex - 1);
       }
     }
   });
