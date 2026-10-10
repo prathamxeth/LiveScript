@@ -14,7 +14,7 @@ import Foundation
 public final class IntelligentTranslationService: Sendable {
     public static let shared = IntelligentTranslationService()
 
-    private var translationCache: [String: String] = [:]
+    private var translationCache: [String: TranslationResult] = [:]
 
     private let urlSession: URLSession = {
         let config = URLSessionConfiguration.default
@@ -43,7 +43,7 @@ public final class IntelligentTranslationService: Sendable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let cacheKey = "\(targetCode)::\(trimmed.lowercased())"
-        return translationCache[cacheKey]
+        return translationCache[cacheKey]?.translatedText
     }
 
     /// Evaluates if the text represents a coherent utterance worthy of translation
@@ -209,7 +209,7 @@ public final class IntelligentTranslationService: Sendable {
 
         let cacheKey = "\(normalizedSource)->\(normalizedTarget)::\(trimmed.lowercased())"
         if let cached = translationCache[cacheKey] {
-            return TranslationResult(translatedText: cached)
+            return cached
         }
 
         // Tier 1: High-Speed Web Translation (50-80ms, unmetered, fluent neural accuracy across any language pair)
@@ -222,11 +222,12 @@ public final class IntelligentTranslationService: Sendable {
                 nativeTranscript = await transliterateToNativeScript(text: trimmed, langCode: detected)
             }
 
+            let res = TranslationResult(translatedText: clean, detectedSourceCode: detected, nativeTranscript: nativeTranscript)
             if !clean.isEmpty && clean.caseInsensitiveCompare(trimmed) != .orderedSame {
-                storeInCache(key: cacheKey, value: clean)
-                return TranslationResult(translatedText: clean, detectedSourceCode: detected, nativeTranscript: nativeTranscript)
-            } else if let detected = detected {
-                return TranslationResult(translatedText: clean, detectedSourceCode: detected, nativeTranscript: nativeTranscript)
+                storeInCache(key: cacheKey, result: res)
+                return res
+            } else if detected != nil {
+                return res
             }
         }
 
@@ -241,8 +242,9 @@ public final class IntelligentTranslationService: Sendable {
             ) {
                 let clean = geminiResult.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !clean.isEmpty && clean.caseInsensitiveCompare(trimmed) != .orderedSame {
-                    storeInCache(key: cacheKey, value: clean)
-                    return TranslationResult(translatedText: clean)
+                    let res = TranslationResult(translatedText: clean)
+                    storeInCache(key: cacheKey, result: res)
+                    return res
                 }
             }
         }
@@ -256,11 +258,11 @@ public final class IntelligentTranslationService: Sendable {
         return TranslationResult(translatedText: "")
     }
 
-    private func storeInCache(key: String, value: String) {
+    private func storeInCache(key: String, result: TranslationResult) {
         if translationCache.count > 1000 {
             translationCache.removeAll()
         }
-        translationCache[key] = value
+        translationCache[key] = result
     }
 
     /// High-Speed Google Web Translation (sub-100ms latency, zero quota exhaustion, supports all input languages)

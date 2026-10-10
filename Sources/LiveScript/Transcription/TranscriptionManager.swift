@@ -78,6 +78,13 @@ public final class TranscriptionManager {
     }
 
     private func setupGeminiCallbacks() {
+        geminiService.onLiveResultUpdate = { [weak self] result in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.handleGeminiLiveResult(result)
+            }
+        }
+
         geminiService.onTranscriptUpdate = { [weak self] text, isTurnComplete in
             Task { @MainActor in
                 guard let self = self else { return }
@@ -332,6 +339,57 @@ public final class TranscriptionManager {
 
     private var translationTask: Task<Void, Never>? = nil
 
+    /// Handles structured live transcription & translation result from Gemini Live
+    private func handleGeminiLiveResult(_ result: GeminiLiveResult) {
+        if isPaused { return }
+
+        let original = result.original.trimmingCharacters(in: .whitespacesAndNewlines)
+        let translation = result.translation.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. Intercept user voice commands
+        if processVoiceCommands(in: original) || processVoiceCommands(in: translation) {
+            return
+        }
+
+        self.isSpeaking = true
+
+        // 2. Set authentic input transcript in its true native script
+        if !original.isEmpty {
+            self.currentTranscript = original
+        }
+
+        // 3. Set detected language dynamically
+        let langName = result.language.trimmingCharacters(in: .whitespacesAndNewlines)
+        let langCode = result.langCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !langCode.isEmpty {
+            let baseCode = langCode.components(separatedBy: "-").first?.lowercased() ?? langCode
+            self.detectedLanguageCode = baseCode
+            let englishLocale = Locale(identifier: "en-US")
+            if let localized = englishLocale.localizedString(forLanguageCode: baseCode), !localized.isEmpty {
+                self.detectedLanguageName = localized
+            } else if !langName.isEmpty {
+                self.detectedLanguageName = langName
+            }
+        } else if !langName.isEmpty {
+            self.detectedLanguageName = langName
+        }
+
+        // 4. Update translated transcript
+        let effectiveInput = self.detectedLanguageCode ?? langCode
+        let targetCode = AppSettings.shared.targetLanguageCode
+        let isSameLanguage = AppSettings.shared.isSameAsTarget(inputCode: effectiveInput, targetCode: targetCode)
+
+        if AppSettings.shared.isTranslating && !isSameLanguage {
+            if !translation.isEmpty {
+                self.translatedTranscript = translation
+            }
+        } else {
+            self.translatedTranscript = ""
+        }
+
+        resetSilenceTimer()
+    }
+
     /// Handles incremental streaming text chunks from Gemini Live
     private func handleGeminiTranscriptDelta(delta: String, isTurnComplete: Bool) {
         let cleanDelta = delta.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -413,13 +471,14 @@ public final class TranscriptionManager {
             return
         }
 
-        let sourceLang = self.detectedLanguageName ?? AppSettings.shared.selectedLanguage.languageName
-        let sourceCode = self.detectedLanguageCode ?? "auto"
+        let isAutoDetect = (AppSettings.shared.selectedLanguageCode == "auto")
+        let sourceLang = isAutoDetect ? "auto" : (self.detectedLanguageName ?? AppSettings.shared.selectedLanguage.languageName)
+        let sourceCode = isAutoDetect ? "auto" : (self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode)
         let targetLang = AppSettings.shared.targetLanguage?.languageName ?? AppSettings.shared.targetLanguage?.displayName ?? "Japanese"
         let targetCode = AppSettings.shared.targetLanguageCode
 
-        // Do not translate if input and output languages match
-        guard !AppSettings.shared.isSameAsTarget(inputCode: sourceCode, targetCode: targetCode) else {
+        // Do not translate if manual input and output languages match
+        if !isAutoDetect && AppSettings.shared.isSameAsTarget(inputCode: sourceCode, targetCode: targetCode) {
             self.translatedTranscript = ""
             return
         }
