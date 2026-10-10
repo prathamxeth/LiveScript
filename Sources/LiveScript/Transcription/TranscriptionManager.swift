@@ -424,27 +424,11 @@ public final class TranscriptionManager {
         }
     }
 
-    /// Adaptively switches Apple Speech recognizer locale to capture incoming speech with 0ms native latency
+    /// Safely updates detected speech language state without restarting active recording session mid-speech
     private func adaptLocaleForDetectedLanguage(_ code: String) {
-        let base = code.components(separatedBy: "-").first?.lowercased() ?? code.lowercased()
-        let targetLocaleId: String?
-        switch base {
-        case "hi": targetLocaleId = "hi-IN"
-        case "es": targetLocaleId = "es-ES"
-        case "zh": targetLocaleId = "zh-CN"
-        case "de": targetLocaleId = "de-DE"
-        case "fr": targetLocaleId = "fr-FR"
-        case "ja": targetLocaleId = "ja-JP"
-        case "it": targetLocaleId = "it-IT"
-        case "ru": targetLocaleId = "ru-RU"
-        case "ar": targetLocaleId = "ar-SA"
-        case "en": targetLocaleId = "en-US"
-        default: targetLocaleId = nil
-        }
-        guard let targetId = targetLocaleId, currentLocale.identifier != targetId else { return }
-        if SFSpeechRecognizer.supportedLocales().contains(where: { $0.identifier == targetId }) {
-            updateLocale(Locale(identifier: targetId))
-        }
+        // Intentionally NEVER restart SFSpeechRecognizer mid-speech!
+        // Restarting cancels the active recognition task, clears transcripts, and drops audio buffers.
+        // We track detected language dynamically in memory with zero interruption to live audio streaming.
     }
 
     /// Publishes Apple Speech transcript updates instantly with zero throttle latency

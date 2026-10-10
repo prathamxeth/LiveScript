@@ -52,6 +52,14 @@ public struct FluidTypingTextView: View {
             .onChange(of: text) { oldVal, newVal in
                 handleTextUpdate(newText: newVal, oldText: oldVal)
             }
+            .onChange(of: isSpeaking) { _, speaking in
+                if speaking {
+                    typingTask?.cancel()
+                    let cleanLen = text.trimmingCharacters(in: .whitespacesAndNewlines).count
+                    displayedCount = cleanLen
+                    isTyping = false
+                }
+            }
             .onDisappear {
                 typingTask?.cancel()
             }
@@ -116,6 +124,14 @@ public struct FluidTypingTextView: View {
             return
         }
 
+        // Live spoken speech streams word-by-word directly from recognition engine.
+        // Render immediately with 0ms lag so words keep up perfectly with the voice.
+        if isSpeaking {
+            displayedCount = targetLength
+            isTyping = false
+            return
+        }
+
         // Check if newText continues the currently displayed prefix
         let currentPrefix = String(trimmedNew.prefix(displayedCount))
         if !oldText.isEmpty && !trimmedNew.hasPrefix(currentPrefix) {
@@ -138,14 +154,14 @@ public struct FluidTypingTextView: View {
                 let sleepNanos: UInt64
 
                 if remaining > 30 {
-                    step = 3
-                    sleepNanos = 10_000_000 // 10ms for fast speech catch-up
+                    step = 4
+                    sleepNanos = 8_000_000 // 8ms fast catch-up
                 } else if remaining > 15 {
-                    step = 2
-                    sleepNanos = 15_000_000 // 15ms
+                    step = 3
+                    sleepNanos = 10_000_000 // 10ms
                 } else {
-                    step = 1
-                    sleepNanos = 22_000_000 // 22ms for fluid typewriter reveal
+                    step = 2
+                    sleepNanos = 12_000_000 // 12ms fluid typewriter
                 }
 
                 displayedCount = min(targetLength, displayedCount + step)

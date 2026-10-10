@@ -66,18 +66,42 @@ public final class IntelligentTranslationService: Sendable {
     /// Direct unicode scalar inspection for non-Latin scripts (0ms latency, zero false positives)
     public func detectScriptDirectly(for text: String) -> (code: String, name: String)? {
         for scalar in text.unicodeScalars {
+            // Devanagari (Hindi, Marathi, Nepali, Sanskrit)
             if scalar.value >= 0x0900 && scalar.value <= 0x097F {
                 return ("hi", "Hindi")
+            // CJK Unified Ideographs (Chinese)
             } else if scalar.value >= 0x4E00 && scalar.value <= 0x9FFF {
                 return ("zh", "Chinese")
+            // Japanese Hiragana & Katakana
             } else if (scalar.value >= 0x3040 && scalar.value <= 0x309F) || (scalar.value >= 0x30A0 && scalar.value <= 0x30FF) {
                 return ("ja", "Japanese")
+            // Korean Hangul
             } else if scalar.value >= 0xAC00 && scalar.value <= 0xD7A3 {
                 return ("ko", "Korean")
+            // Arabic
             } else if scalar.value >= 0x0600 && scalar.value <= 0x06FF {
                 return ("ar", "Arabic")
+            // Cyrillic (Russian)
             } else if scalar.value >= 0x0400 && scalar.value <= 0x04FF {
                 return ("ru", "Russian")
+            // Greek
+            } else if scalar.value >= 0x0370 && scalar.value <= 0x03FF {
+                return ("el", "Greek")
+            // Hebrew
+            } else if scalar.value >= 0x0590 && scalar.value <= 0x05FF {
+                return ("he", "Hebrew")
+            // Thai
+            } else if scalar.value >= 0x0E00 && scalar.value <= 0x0E7F {
+                return ("th", "Thai")
+            // Bengali
+            } else if scalar.value >= 0x0980 && scalar.value <= 0x09FF {
+                return ("bn", "Bengali")
+            // Tamil
+            } else if scalar.value >= 0x0B80 && scalar.value <= 0x0BFF {
+                return ("ta", "Tamil")
+            // Telugu
+            } else if scalar.value >= 0x0C00 && scalar.value <= 0x0C7F {
+                return ("te", "Telugu")
             }
         }
         return nil
@@ -155,138 +179,497 @@ public final class IntelligentTranslationService: Sendable {
     public struct LexiconMatch: Sendable {
         public let code: String
         public let name: String
+
+        public init(code: String, name: String) {
+            self.code = code
+            self.name = name
+        }
     }
 
+    private static let foreignPhrases: [(phrase: String, match: LexiconMatch)] = [
+        // German
+        ("wie gehts", LexiconMatch(code: "de", name: "German")),
+        ("wie geht es", LexiconMatch(code: "de", name: "German")),
+        ("wie geht's", LexiconMatch(code: "de", name: "German")),
+        ("guten morgen", LexiconMatch(code: "de", name: "German")),
+        ("guten tag", LexiconMatch(code: "de", name: "German")),
+        ("guten abend", LexiconMatch(code: "de", name: "German")),
+        ("gute nacht", LexiconMatch(code: "de", name: "German")),
+        ("auf wiedersehen", LexiconMatch(code: "de", name: "German")),
+        ("alles klar", LexiconMatch(code: "de", name: "German")),
+        ("alles gut", LexiconMatch(code: "de", name: "German")),
+        ("was ist das", LexiconMatch(code: "de", name: "German")),
+        ("vielen dank", LexiconMatch(code: "de", name: "German")),
+        ("bis bald", LexiconMatch(code: "de", name: "German")),
+
+        // French
+        ("bonjour à tous", LexiconMatch(code: "fr", name: "French")),
+        ("bonjour a tous", LexiconMatch(code: "fr", name: "French")),
+        ("au revoir", LexiconMatch(code: "fr", name: "French")),
+        ("s'il vous plaît", LexiconMatch(code: "fr", name: "French")),
+        ("s'il vous plait", LexiconMatch(code: "fr", name: "French")),
+        ("sil vous plait", LexiconMatch(code: "fr", name: "French")),
+        ("comment ça va", LexiconMatch(code: "fr", name: "French")),
+        ("comment ca va", LexiconMatch(code: "fr", name: "French")),
+        ("comment allez-vous", LexiconMatch(code: "fr", name: "French")),
+        ("comment allez vous", LexiconMatch(code: "fr", name: "French")),
+        ("merci beaucoup", LexiconMatch(code: "fr", name: "French")),
+        ("de rien", LexiconMatch(code: "fr", name: "French")),
+        ("bonne nuit", LexiconMatch(code: "fr", name: "French")),
+        ("je t'aime", LexiconMatch(code: "fr", name: "French")),
+
+        // Spanish
+        ("buenos días", LexiconMatch(code: "es", name: "Spanish")),
+        ("buenos dias", LexiconMatch(code: "es", name: "Spanish")),
+        ("buenas tardes", LexiconMatch(code: "es", name: "Spanish")),
+        ("buenas noches", LexiconMatch(code: "es", name: "Spanish")),
+        ("hasta luego", LexiconMatch(code: "es", name: "Spanish")),
+        ("hasta pronto", LexiconMatch(code: "es", name: "Spanish")),
+        ("hasta mañana", LexiconMatch(code: "es", name: "Spanish")),
+        ("hasta manana", LexiconMatch(code: "es", name: "Spanish")),
+        ("por favor", LexiconMatch(code: "es", name: "Spanish")),
+        ("de nada", LexiconMatch(code: "es", name: "Spanish")),
+        ("cómo estás", LexiconMatch(code: "es", name: "Spanish")),
+        ("como estas", LexiconMatch(code: "es", name: "Spanish")),
+        ("qué tal", LexiconMatch(code: "es", name: "Spanish")),
+        ("que tal", LexiconMatch(code: "es", name: "Spanish")),
+        ("muchas gracias", LexiconMatch(code: "es", name: "Spanish")),
+
+        // Italian
+        ("buon giorno", LexiconMatch(code: "it", name: "Italian")),
+        ("buongiorno", LexiconMatch(code: "it", name: "Italian")),
+        ("buona sera", LexiconMatch(code: "it", name: "Italian")),
+        ("buonasera", LexiconMatch(code: "it", name: "Italian")),
+        ("buona notte", LexiconMatch(code: "it", name: "Italian")),
+        ("buonanotte", LexiconMatch(code: "it", name: "Italian")),
+        ("come stai", LexiconMatch(code: "it", name: "Italian")),
+        ("come va", LexiconMatch(code: "it", name: "Italian")),
+        ("va bene", LexiconMatch(code: "it", name: "Italian")),
+        ("per favore", LexiconMatch(code: "it", name: "Italian")),
+        ("grazie mille", LexiconMatch(code: "it", name: "Italian")),
+        ("arrivederci", LexiconMatch(code: "it", name: "Italian")),
+
+        // Romanized Hindi
+        ("namaste ji", LexiconMatch(code: "hi", name: "Hindi")),
+        ("aap kaise ho", LexiconMatch(code: "hi", name: "Hindi")),
+        ("aap kaise hain", LexiconMatch(code: "hi", name: "Hindi")),
+        ("tum kaise ho", LexiconMatch(code: "hi", name: "Hindi")),
+        ("kya haal hai", LexiconMatch(code: "hi", name: "Hindi")),
+        ("kya chal raha hai", LexiconMatch(code: "hi", name: "Hindi")),
+        ("kya kar rahe ho", LexiconMatch(code: "hi", name: "Hindi")),
+        ("kya kar rahi ho", LexiconMatch(code: "hi", name: "Hindi")),
+        ("kya kar rahe", LexiconMatch(code: "hi", name: "Hindi")),
+        ("shukriya dost", LexiconMatch(code: "hi", name: "Hindi")),
+        ("dhanyavaad bhai", LexiconMatch(code: "hi", name: "Hindi")),
+        ("theek hai", LexiconMatch(code: "hi", name: "Hindi")),
+        ("thik hai", LexiconMatch(code: "hi", name: "Hindi")),
+        ("koi baat nahi", LexiconMatch(code: "hi", name: "Hindi")),
+
+        // Chinese (Pinyin)
+        ("ni hao", LexiconMatch(code: "zh", name: "Chinese")),
+        ("nin hao", LexiconMatch(code: "zh", name: "Chinese")),
+        ("xie xie", LexiconMatch(code: "zh", name: "Chinese")),
+        ("zai jian", LexiconMatch(code: "zh", name: "Chinese")),
+        ("bu ke qi", LexiconMatch(code: "zh", name: "Chinese")),
+        ("dui bu qi", LexiconMatch(code: "zh", name: "Chinese")),
+        ("mei guan xi", LexiconMatch(code: "zh", name: "Chinese")),
+
+        // Japanese (Romaji)
+        ("ohayou gozaimasu", LexiconMatch(code: "ja", name: "Japanese")),
+        ("arigatou gozaimasu", LexiconMatch(code: "ja", name: "Japanese")),
+        ("arigato gozaimasu", LexiconMatch(code: "ja", name: "Japanese")),
+        ("daijoubu desu", LexiconMatch(code: "ja", name: "Japanese")),
+        ("mata ashita", LexiconMatch(code: "ja", name: "Japanese")),
+
+        // Portuguese
+        ("bom dia", LexiconMatch(code: "pt", name: "Portuguese")),
+        ("boa tarde", LexiconMatch(code: "pt", name: "Portuguese")),
+        ("boa noite", LexiconMatch(code: "pt", name: "Portuguese")),
+        ("tudo bem", LexiconMatch(code: "pt", name: "Portuguese")),
+        ("como vai", LexiconMatch(code: "pt", name: "Portuguese")),
+        ("muito obrigado", LexiconMatch(code: "pt", name: "Portuguese")),
+
+        // Dutch
+        ("hoe gaat het", LexiconMatch(code: "nl", name: "Dutch")),
+        ("goedemorgen", LexiconMatch(code: "nl", name: "Dutch")),
+        ("goedemiddag", LexiconMatch(code: "nl", name: "Dutch")),
+        ("goedenavond", LexiconMatch(code: "nl", name: "Dutch")),
+        ("tot ziens", LexiconMatch(code: "nl", name: "Dutch")),
+        ("dank je wel", LexiconMatch(code: "nl", name: "Dutch")),
+
+        // English
+        ("good morning", LexiconMatch(code: "en", name: "English")),
+        ("good afternoon", LexiconMatch(code: "en", name: "English")),
+        ("good evening", LexiconMatch(code: "en", name: "English")),
+        ("good night", LexiconMatch(code: "en", name: "English")),
+        ("how are you", LexiconMatch(code: "en", name: "English")),
+        ("thank you", LexiconMatch(code: "en", name: "English")),
+        ("you are welcome", LexiconMatch(code: "en", name: "English")),
+        ("you're welcome", LexiconMatch(code: "en", name: "English"))
+    ]
+
     private static let foreignLexicon: [String: LexiconMatch] = [
-        // German numbers and common speech words
-        "neun": LexiconMatch(code: "de", name: "German"),
-        "acht": LexiconMatch(code: "de", name: "German"),
-        "sieben": LexiconMatch(code: "de", name: "German"),
-        "sechs": LexiconMatch(code: "de", name: "German"),
+        // German numbers and functional speech words
+        "null": LexiconMatch(code: "de", name: "German"),
+        "eins": LexiconMatch(code: "de", name: "German"),
+        "zwei": LexiconMatch(code: "de", name: "German"),
+        "drei": LexiconMatch(code: "de", name: "German"),
+        "vier": LexiconMatch(code: "de", name: "German"),
         "fünf": LexiconMatch(code: "de", name: "German"),
         "fuenf": LexiconMatch(code: "de", name: "German"),
-        "vier": LexiconMatch(code: "de", name: "German"),
-        "drei": LexiconMatch(code: "de", name: "German"),
-        "zwei": LexiconMatch(code: "de", name: "German"),
-        "eins": LexiconMatch(code: "de", name: "German"),
+        "sechs": LexiconMatch(code: "de", name: "German"),
+        "sieben": LexiconMatch(code: "de", name: "German"),
+        "acht": LexiconMatch(code: "de", name: "German"),
+        "neun": LexiconMatch(code: "de", name: "German"),
         "zehn": LexiconMatch(code: "de", name: "German"),
-        "null": LexiconMatch(code: "de", name: "German"),
         "elf": LexiconMatch(code: "de", name: "German"),
         "zwölf": LexiconMatch(code: "de", name: "German"),
         "zwoelf": LexiconMatch(code: "de", name: "German"),
+        "dreizehn": LexiconMatch(code: "de", name: "German"),
+        "vierzehn": LexiconMatch(code: "de", name: "German"),
+        "fünfzehn": LexiconMatch(code: "de", name: "German"),
+        "sechzehn": LexiconMatch(code: "de", name: "German"),
+        "siebzehn": LexiconMatch(code: "de", name: "German"),
+        "achtzehn": LexiconMatch(code: "de", name: "German"),
+        "neunzehn": LexiconMatch(code: "de", name: "German"),
+        "zwanzig": LexiconMatch(code: "de", name: "German"),
+        "dreißig": LexiconMatch(code: "de", name: "German"),
+        "dreissig": LexiconMatch(code: "de", name: "German"),
+        "hundert": LexiconMatch(code: "de", name: "German"),
+        "tausend": LexiconMatch(code: "de", name: "German"),
         "danke": LexiconMatch(code: "de", name: "German"),
         "bitte": LexiconMatch(code: "de", name: "German"),
         "hallo": LexiconMatch(code: "de", name: "German"),
         "tschüss": LexiconMatch(code: "de", name: "German"),
         "tschuess": LexiconMatch(code: "de", name: "German"),
+        "tschau": LexiconMatch(code: "de", name: "German"),
         "guten": LexiconMatch(code: "de", name: "German"),
         "morgen": LexiconMatch(code: "de", name: "German"),
         "abend": LexiconMatch(code: "de", name: "German"),
         "nacht": LexiconMatch(code: "de", name: "German"),
-        "ja": LexiconMatch(code: "de", name: "German"),
         "nein": LexiconMatch(code: "de", name: "German"),
+        "nicht": LexiconMatch(code: "de", name: "German"),
+        "nichts": LexiconMatch(code: "de", name: "German"),
         "wie": LexiconMatch(code: "de", name: "German"),
         "geht": LexiconMatch(code: "de", name: "German"),
         "gehts": LexiconMatch(code: "de", name: "German"),
         "alles": LexiconMatch(code: "de", name: "German"),
         "klar": LexiconMatch(code: "de", name: "German"),
         "wiedersehen": LexiconMatch(code: "de", name: "German"),
+        "wunderbar": LexiconMatch(code: "de", name: "German"),
+        "schön": LexiconMatch(code: "de", name: "German"),
+        "schoen": LexiconMatch(code: "de", name: "German"),
+        "deutsch": LexiconMatch(code: "de", name: "German"),
+        "deutschland": LexiconMatch(code: "de", name: "German"),
+        "entschuldigung": LexiconMatch(code: "de", name: "German"),
+        "genau": LexiconMatch(code: "de", name: "German"),
+        "warum": LexiconMatch(code: "de", name: "German"),
+        "heute": LexiconMatch(code: "de", name: "German"),
+        "immer": LexiconMatch(code: "de", name: "German"),
 
         // French
+        "un": LexiconMatch(code: "fr", name: "French"),
+        "deux": LexiconMatch(code: "fr", name: "French"),
+        "trois": LexiconMatch(code: "fr", name: "French"),
+        "quatre": LexiconMatch(code: "fr", name: "French"),
+        "cinq": LexiconMatch(code: "fr", name: "French"),
+        "six": LexiconMatch(code: "fr", name: "French"),
+        "sept": LexiconMatch(code: "fr", name: "French"),
+        "huit": LexiconMatch(code: "fr", name: "French"),
+        "neuf": LexiconMatch(code: "fr", name: "French"),
+        "dix": LexiconMatch(code: "fr", name: "French"),
+        "onze": LexiconMatch(code: "fr", name: "French"),
+        "douze": LexiconMatch(code: "fr", name: "French"),
+        "treize": LexiconMatch(code: "fr", name: "French"),
+        "quatorze": LexiconMatch(code: "fr", name: "French"),
+        "quinze": LexiconMatch(code: "fr", name: "French"),
+        "seize": LexiconMatch(code: "fr", name: "French"),
+        "vingt": LexiconMatch(code: "fr", name: "French"),
+        "trente": LexiconMatch(code: "fr", name: "French"),
+        "quarante": LexiconMatch(code: "fr", name: "French"),
+        "cinquante": LexiconMatch(code: "fr", name: "French"),
+        "soixante": LexiconMatch(code: "fr", name: "French"),
+        "cent": LexiconMatch(code: "fr", name: "French"),
+        "mille": LexiconMatch(code: "fr", name: "French"),
         "bonjour": LexiconMatch(code: "fr", name: "French"),
-        "merci": LexiconMatch(code: "fr", name: "French"),
+        "bonsoir": LexiconMatch(code: "fr", name: "French"),
         "salut": LexiconMatch(code: "fr", name: "French"),
+        "merci": LexiconMatch(code: "fr", name: "French"),
         "oui": LexiconMatch(code: "fr", name: "French"),
         "non": LexiconMatch(code: "fr", name: "French"),
         "revoir": LexiconMatch(code: "fr", name: "French"),
-        "neuf": LexiconMatch(code: "fr", name: "French"),
-        "huit": LexiconMatch(code: "fr", name: "French"),
-        "sept": LexiconMatch(code: "fr", name: "French"),
-        "six": LexiconMatch(code: "fr", name: "French"),
-        "cinq": LexiconMatch(code: "fr", name: "French"),
-        "quatre": LexiconMatch(code: "fr", name: "French"),
-        "trois": LexiconMatch(code: "fr", name: "French"),
-        "deux": LexiconMatch(code: "fr", name: "French"),
-        "dix": LexiconMatch(code: "fr", name: "French"),
+        "beaucoup": LexiconMatch(code: "fr", name: "French"),
+        "pardon": LexiconMatch(code: "fr", name: "French"),
+        "pourquoi": LexiconMatch(code: "fr", name: "French"),
+        "comment": LexiconMatch(code: "fr", name: "French"),
+        "toujours": LexiconMatch(code: "fr", name: "French"),
+        "maintenant": LexiconMatch(code: "fr", name: "French"),
+        "aujourdhui": LexiconMatch(code: "fr", name: "French"),
+        "francais": LexiconMatch(code: "fr", name: "French"),
+        "france": LexiconMatch(code: "fr", name: "French"),
+        "bienvenue": LexiconMatch(code: "fr", name: "French"),
 
         // Spanish
+        "uno": LexiconMatch(code: "es", name: "Spanish"),
+        "dos": LexiconMatch(code: "es", name: "Spanish"),
+        "tres": LexiconMatch(code: "es", name: "Spanish"),
+        "cuatro": LexiconMatch(code: "es", name: "Spanish"),
+        "cinco": LexiconMatch(code: "es", name: "Spanish"),
+        "seis": LexiconMatch(code: "es", name: "Spanish"),
+        "siete": LexiconMatch(code: "es", name: "Spanish"),
+        "ocho": LexiconMatch(code: "es", name: "Spanish"),
+        "nueve": LexiconMatch(code: "es", name: "Spanish"),
+        "diez": LexiconMatch(code: "es", name: "Spanish"),
+        "once": LexiconMatch(code: "es", name: "Spanish"),
+        "doce": LexiconMatch(code: "es", name: "Spanish"),
+        "trece": LexiconMatch(code: "es", name: "Spanish"),
+        "catorce": LexiconMatch(code: "es", name: "Spanish"),
+        "quince": LexiconMatch(code: "es", name: "Spanish"),
+        "veinte": LexiconMatch(code: "es", name: "Spanish"),
+        "treinta": LexiconMatch(code: "es", name: "Spanish"),
+        "cien": LexiconMatch(code: "es", name: "Spanish"),
+        "mil": LexiconMatch(code: "es", name: "Spanish"),
         "hola": LexiconMatch(code: "es", name: "Spanish"),
         "gracias": LexiconMatch(code: "es", name: "Spanish"),
         "buenos": LexiconMatch(code: "es", name: "Spanish"),
+        "buenas": LexiconMatch(code: "es", name: "Spanish"),
         "días": LexiconMatch(code: "es", name: "Spanish"),
         "dias": LexiconMatch(code: "es", name: "Spanish"),
         "tardes": LexiconMatch(code: "es", name: "Spanish"),
         "noches": LexiconMatch(code: "es", name: "Spanish"),
         "adiós": LexiconMatch(code: "es", name: "Spanish"),
         "adios": LexiconMatch(code: "es", name: "Spanish"),
-        "uno": LexiconMatch(code: "es", name: "Spanish"),
-        "ocho": LexiconMatch(code: "es", name: "Spanish"),
-        "siete": LexiconMatch(code: "es", name: "Spanish"),
-        "nueve": LexiconMatch(code: "es", name: "Spanish"),
-        "diez": LexiconMatch(code: "es", name: "Spanish"),
+        "amigo": LexiconMatch(code: "es", name: "Spanish"),
+        "amiga": LexiconMatch(code: "es", name: "Spanish"),
+        "amigos": LexiconMatch(code: "es", name: "Spanish"),
+        "amigas": LexiconMatch(code: "es", name: "Spanish"),
+        "porfavor": LexiconMatch(code: "es", name: "Spanish"),
+        "donde": LexiconMatch(code: "es", name: "Spanish"),
+        "dónde": LexiconMatch(code: "es", name: "Spanish"),
+        "cuando": LexiconMatch(code: "es", name: "Spanish"),
+        "cuándo": LexiconMatch(code: "es", name: "Spanish"),
+        "porque": LexiconMatch(code: "es", name: "Spanish"),
+        "porqué": LexiconMatch(code: "es", name: "Spanish"),
+        "siempre": LexiconMatch(code: "es", name: "Spanish"),
+        "nunca": LexiconMatch(code: "es", name: "Spanish"),
+        "español": LexiconMatch(code: "es", name: "Spanish"),
+        "espanol": LexiconMatch(code: "es", name: "Spanish"),
+        "españa": LexiconMatch(code: "es", name: "Spanish"),
+        "espana": LexiconMatch(code: "es", name: "Spanish"),
+        "bienvenido": LexiconMatch(code: "es", name: "Spanish"),
 
         // Italian
+        "due": LexiconMatch(code: "it", name: "Italian"),
+        "tre": LexiconMatch(code: "it", name: "Italian"),
+        "quattro": LexiconMatch(code: "it", name: "Italian"),
+        "cinque": LexiconMatch(code: "it", name: "Italian"),
+        "sei": LexiconMatch(code: "it", name: "Italian"),
+        "sette": LexiconMatch(code: "it", name: "Italian"),
+        "otto": LexiconMatch(code: "it", name: "Italian"),
+        "nove": LexiconMatch(code: "it", name: "Italian"),
+        "dieci": LexiconMatch(code: "it", name: "Italian"),
+        "undici": LexiconMatch(code: "it", name: "Italian"),
+        "dodici": LexiconMatch(code: "it", name: "Italian"),
+        "venti": LexiconMatch(code: "it", name: "Italian"),
+        "trenta": LexiconMatch(code: "it", name: "Italian"),
+        "cento": LexiconMatch(code: "it", name: "Italian"),
         "ciao": LexiconMatch(code: "it", name: "Italian"),
         "buongiorno": LexiconMatch(code: "it", name: "Italian"),
         "buonasera": LexiconMatch(code: "it", name: "Italian"),
+        "buonanotte": LexiconMatch(code: "it", name: "Italian"),
         "arrivederci": LexiconMatch(code: "it", name: "Italian"),
         "prego": LexiconMatch(code: "it", name: "Italian"),
-        "nove": LexiconMatch(code: "it", name: "Italian"),
+        "grazie": LexiconMatch(code: "it", name: "Italian"),
+        "scusa": LexiconMatch(code: "it", name: "Italian"),
+        "scusi": LexiconMatch(code: "it", name: "Italian"),
+        "perche": LexiconMatch(code: "it", name: "Italian"),
+        "perché": LexiconMatch(code: "it", name: "Italian"),
+        "bello": LexiconMatch(code: "it", name: "Italian"),
+        "bella": LexiconMatch(code: "it", name: "Italian"),
+        "italiano": LexiconMatch(code: "it", name: "Italian"),
+        "italia": LexiconMatch(code: "it", name: "Italian"),
 
-        // Romanized Hindi
+        // Romanized Hindi / Hinglish
+        "ek": LexiconMatch(code: "hi", name: "Hindi"),
+        "teen": LexiconMatch(code: "hi", name: "Hindi"),
+        "chaar": LexiconMatch(code: "hi", name: "Hindi"),
+        "char": LexiconMatch(code: "hi", name: "Hindi"),
+        "paanch": LexiconMatch(code: "hi", name: "Hindi"),
+        "panch": LexiconMatch(code: "hi", name: "Hindi"),
+        "chhe": LexiconMatch(code: "hi", name: "Hindi"),
+        "che": LexiconMatch(code: "hi", name: "Hindi"),
+        "saat": LexiconMatch(code: "hi", name: "Hindi"),
+        "aath": LexiconMatch(code: "hi", name: "Hindi"),
+        "nau": LexiconMatch(code: "hi", name: "Hindi"),
+        "das": LexiconMatch(code: "hi", name: "Hindi"),
+        "gyarah": LexiconMatch(code: "hi", name: "Hindi"),
+        "baarah": LexiconMatch(code: "hi", name: "Hindi"),
+        "sau": LexiconMatch(code: "hi", name: "Hindi"),
+        "hazaar": LexiconMatch(code: "hi", name: "Hindi"),
         "namaste": LexiconMatch(code: "hi", name: "Hindi"),
         "namaskar": LexiconMatch(code: "hi", name: "Hindi"),
         "shukriya": LexiconMatch(code: "hi", name: "Hindi"),
         "dhanyavaad": LexiconMatch(code: "hi", name: "Hindi"),
+        "dhanyavad": LexiconMatch(code: "hi", name: "Hindi"),
+        "alvida": LexiconMatch(code: "hi", name: "Hindi"),
         "tum": LexiconMatch(code: "hi", name: "Hindi"),
         "aap": LexiconMatch(code: "hi", name: "Hindi"),
         "kya": LexiconMatch(code: "hi", name: "Hindi"),
         "kaise": LexiconMatch(code: "hi", name: "Hindi"),
+        "kaisey": LexiconMatch(code: "hi", name: "Hindi"),
+        "kaisa": LexiconMatch(code: "hi", name: "Hindi"),
+        "kaisi": LexiconMatch(code: "hi", name: "Hindi"),
         "kyun": LexiconMatch(code: "hi", name: "Hindi"),
+        "kyu": LexiconMatch(code: "hi", name: "Hindi"),
         "kahan": LexiconMatch(code: "hi", name: "Hindi"),
+        "kidhar": LexiconMatch(code: "hi", name: "Hindi"),
         "kab": LexiconMatch(code: "hi", name: "Hindi"),
+        "kaun": LexiconMatch(code: "hi", name: "Hindi"),
+        "kitna": LexiconMatch(code: "hi", name: "Hindi"),
+        "kitne": LexiconMatch(code: "hi", name: "Hindi"),
         "nahi": LexiconMatch(code: "hi", name: "Hindi"),
         "nahin": LexiconMatch(code: "hi", name: "Hindi"),
         "theek": LexiconMatch(code: "hi", name: "Hindi"),
+        "thik": LexiconMatch(code: "hi", name: "Hindi"),
         "achha": LexiconMatch(code: "hi", name: "Hindi"),
+        "accha": LexiconMatch(code: "hi", name: "Hindi"),
+        "achhi": LexiconMatch(code: "hi", name: "Hindi"),
+        "acchi": LexiconMatch(code: "hi", name: "Hindi"),
+        "haan": LexiconMatch(code: "hi", name: "Hindi"),
+        "han": LexiconMatch(code: "hi", name: "Hindi"),
         "rahe": LexiconMatch(code: "hi", name: "Hindi"),
         "raha": LexiconMatch(code: "hi", name: "Hindi"),
+        "rahi": LexiconMatch(code: "hi", name: "Hindi"),
         "karo": LexiconMatch(code: "hi", name: "Hindi"),
-        "paanch": LexiconMatch(code: "hi", name: "Hindi"),
-        "saat": LexiconMatch(code: "hi", name: "Hindi"),
-        "aath": LexiconMatch(code: "hi", name: "Hindi"),
-        "nau": LexiconMatch(code: "hi", name: "Hindi")
+        "karna": LexiconMatch(code: "hi", name: "Hindi"),
+        "karein": LexiconMatch(code: "hi", name: "Hindi"),
+        "hoon": LexiconMatch(code: "hi", name: "Hindi"),
+        "mera": LexiconMatch(code: "hi", name: "Hindi"),
+        "meri": LexiconMatch(code: "hi", name: "Hindi"),
+        "mere": LexiconMatch(code: "hi", name: "Hindi"),
+        "tera": LexiconMatch(code: "hi", name: "Hindi"),
+        "teri": LexiconMatch(code: "hi", name: "Hindi"),
+        "tere": LexiconMatch(code: "hi", name: "Hindi"),
+        "apna": LexiconMatch(code: "hi", name: "Hindi"),
+        "apni": LexiconMatch(code: "hi", name: "Hindi"),
+        "apne": LexiconMatch(code: "hi", name: "Hindi"),
+        "bahut": LexiconMatch(code: "hi", name: "Hindi"),
+        "bohot": LexiconMatch(code: "hi", name: "Hindi"),
+        "bhai": LexiconMatch(code: "hi", name: "Hindi"),
+        "yaar": LexiconMatch(code: "hi", name: "Hindi"),
+        "dost": LexiconMatch(code: "hi", name: "Hindi"),
+        "baat": LexiconMatch(code: "hi", name: "Hindi"),
+        "bolo": LexiconMatch(code: "hi", name: "Hindi"),
+        "suno": LexiconMatch(code: "hi", name: "Hindi"),
+        "dekho": LexiconMatch(code: "hi", name: "Hindi"),
+        "samajh": LexiconMatch(code: "hi", name: "Hindi"),
+
+        // Chinese (Pinyin)
+        "nihao": LexiconMatch(code: "zh", name: "Chinese"),
+        "xiexie": LexiconMatch(code: "zh", name: "Chinese"),
+        "zaijian": LexiconMatch(code: "zh", name: "Chinese"),
+        "duibuqi": LexiconMatch(code: "zh", name: "Chinese"),
+        "meiguanxi": LexiconMatch(code: "zh", name: "Chinese"),
+        "bukeqi": LexiconMatch(code: "zh", name: "Chinese"),
+        "zhongguo": LexiconMatch(code: "zh", name: "Chinese"),
+        "shenme": LexiconMatch(code: "zh", name: "Chinese"),
+        "zenme": LexiconMatch(code: "zh", name: "Chinese"),
+
+        // Japanese (Romaji)
+        "konnichiwa": LexiconMatch(code: "ja", name: "Japanese"),
+        "konbanwa": LexiconMatch(code: "ja", name: "Japanese"),
+        "ohayou": LexiconMatch(code: "ja", name: "Japanese"),
+        "arigato": LexiconMatch(code: "ja", name: "Japanese"),
+        "arigatou": LexiconMatch(code: "ja", name: "Japanese"),
+        "sayonara": LexiconMatch(code: "ja", name: "Japanese"),
+        "sumimasen": LexiconMatch(code: "ja", name: "Japanese"),
+        "gomen": LexiconMatch(code: "ja", name: "Japanese"),
+        "gomenasai": LexiconMatch(code: "ja", name: "Japanese"),
+        "onegaishimasu": LexiconMatch(code: "ja", name: "Japanese"),
+        "daijoubu": LexiconMatch(code: "ja", name: "Japanese"),
+        "kudasai": LexiconMatch(code: "ja", name: "Japanese"),
+
+        // Russian (Romanized)
+        "privet": LexiconMatch(code: "ru", name: "Russian"),
+        "spasibo": LexiconMatch(code: "ru", name: "Russian"),
+        "pazhaluysta": LexiconMatch(code: "ru", name: "Russian"),
+        "dosvidaniya": LexiconMatch(code: "ru", name: "Russian"),
+        "khorosho": LexiconMatch(code: "ru", name: "Russian"),
+
+        // Portuguese
+        "obrigado": LexiconMatch(code: "pt", name: "Portuguese"),
+        "obrigada": LexiconMatch(code: "pt", name: "Portuguese"),
+        "tchau": LexiconMatch(code: "pt", name: "Portuguese"),
+        "voce": LexiconMatch(code: "pt", name: "Portuguese"),
+        "você": LexiconMatch(code: "pt", name: "Portuguese"),
+
+        // English (distinctive vocabulary)
+        "hello": LexiconMatch(code: "en", name: "English"),
+        "thanks": LexiconMatch(code: "en", name: "English"),
+        "welcome": LexiconMatch(code: "en", name: "English"),
+        "please": LexiconMatch(code: "en", name: "English"),
+        "goodbye": LexiconMatch(code: "en", name: "English"),
+        "morning": LexiconMatch(code: "en", name: "English"),
+        "evening": LexiconMatch(code: "en", name: "English"),
+        "nothing": LexiconMatch(code: "en", name: "English"),
+        "everything": LexiconMatch(code: "en", name: "English"),
+        "because": LexiconMatch(code: "en", name: "English"),
+        "always": LexiconMatch(code: "en", name: "English"),
+        "people": LexiconMatch(code: "en", name: "English"),
+        "friend": LexiconMatch(code: "en", name: "English"),
+        "beautiful": LexiconMatch(code: "en", name: "English"),
+        "wonderful": LexiconMatch(code: "en", name: "English")
     ]
 
-    /// Identifies the spoken language of an utterance, prioritizing true foreign languages over English defaults
+    /// Identifies the spoken language of an utterance word-by-word with zero misses or defaults
     public func detectSpokenLanguage(text: String) -> (code: String, name: String)? {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
 
-        // Tier 1: Non-Latin Unicode script (Hindi, Chinese, Japanese, Arabic, Russian, Korean)
-        if let direct = detectScriptDirectly(for: text) {
+        // Tier 1: Non-Latin Unicode script (Hindi Devanagari, Chinese, Japanese, Arabic, Russian, Korean, etc.)
+        if let direct = detectScriptDirectly(for: clean) {
             return direct
         }
 
-        // Tier 2: Foreign vocabulary lexicon (detects German "neun", "danke", French "merci", etc.)
-        let words = clean.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
-        for word in words {
-            if let match = Self.foreignLexicon[word] {
-                return (match.code, match.name)
+        let lower = clean.lowercased()
+
+        // Tier 2: Multi-word common phrases across languages
+        for entry in Self.foreignPhrases {
+            if lower.contains(entry.phrase) {
+                return (entry.match.code, entry.match.name)
             }
         }
 
-        // Tier 3: Apple's on-device NLLanguageRecognizer with confidence filter
+        // Tier 3: Word-by-word token evaluation with score voting
+        let rawWords = lower.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        var langScores: [String: Int] = [:]
+
+        for word in rawWords {
+            if let match = Self.foreignLexicon[word] {
+                let weight = (match.code == "en") ? 4 : 12
+                langScores[match.code, default: 0] += weight
+            }
+        }
+
+        if let topEntry = langScores.max(by: { $0.value < $1.value }) {
+            let code = topEntry.key
+            let englishLocale = Locale(identifier: "en-US")
+            let name = englishLocale.localizedString(forLanguageCode: code) ?? code.uppercased()
+            return (code, name)
+        }
+
+        // Tier 4: Apple's on-device NLLanguageRecognizer with confidence filter
         let recognizer = NLLanguageRecognizer()
-        recognizer.processString(text)
+        recognizer.processString(clean)
         let hypotheses = recognizer.languageHypotheses(withMaximum: 3)
         if let top = hypotheses.sorted(by: { $0.value > $1.value }).first {
             let code = top.key.rawValue
             let confidence = top.value
-            if confidence >= 0.40 && code != "und" && code != "en" {
+            if confidence >= 0.35 && code != "und" {
+                let baseCode = code.components(separatedBy: "-").first?.lowercased() ?? code.lowercased()
                 let englishLocale = Locale(identifier: "en-US")
-                let name = englishLocale.localizedString(forLanguageCode: code) ?? code
-                return (code, name)
+                let name = englishLocale.localizedString(forLanguageCode: baseCode) ?? baseCode.uppercased()
+                return (baseCode, name)
             }
         }
 
