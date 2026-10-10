@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LiveScript — Native Voice Translation for WhatsApp, Teams, Discord & Zoom</title>
+  <meta name="description" content="Instant on-device voice translation right from your Mac Dynamic Notch for WhatsApp, Teams, Discord, and Zoom.">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon-64.png">
+  <link rel="icon" type="image/png" sizes="1024x1024" href="favicon.png">
+  <link rel="apple-touch-icon" href="favicon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Top Studio Navigation (Exact 5-Column Alignment as Video) -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="header-col">
+        <a class="brand" id="brand-logo" onclick="window.scrollTo({top: 0, behavior: 'smooth'})">LiveScript</a>
+      </div>
+
+      <nav class="nav-links" aria-label="Platforms">
+        <button class="nav-item active" data-slide="0" id="nav-0">WhatsApp</button>
+        <button class="nav-item" data-slide="1" id="nav-1">Teams</button>
+        <button class="nav-item" data-slide="2" id="nav-2">Discord</button>
+        <button class="nav-item" data-slide="3" id="nav-3">Zoom</button>
+      </nav>
+
+      <div class="header-action">
+        <a href="LiveScript.dmg" download class="btn-download" id="header-download-btn" title="Download LiveScript for macOS">
+          <svg class="download-arrow-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Download</span>
+          <span class="btn-version-pill">.DMG</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Scroll Viewport Container -->
+  <main class="scroll-viewport" id="scroll-viewport">
+
+    <!-- Sticky Pinned Screen (100vh Full Viewport) -->
+    <div class="sticky-screen">
+      <!-- Horizontal Sweep Line Moving Across Viewport during Scroll Transition -->
+      <div class="stage-sweep-line" id="stage-sweep-line"></div>
+
+      <div class="content-grid">
+        
+        <!-- Left Column: Top-Aligned Number & Headline -->
+        <section class="col-left" aria-label="Section Overview">
+          <div class="index-label" id="slide-index-label">01</div>
+
+          <div class="headline-container">
+            <!-- 01 WhatsApp -->
+            <h1 class="headline-item active" data-index="0">
+              <span>Instant Voice</span>
+              <span>Translation</span>
+              <span>In Every Chat</span>
+            </h1>
+
+            <!-- 02 Teams -->
+            <h1 class="headline-item" data-index="1">
+              <span>Zero-Latency</span>
+              <span>Subtitles For</span>
+              <span>Global Standups</span>
+            </h1>
+
+            <!-- 03 Discord -->
+            <h1 class="headline-item" data-index="2">
+              <span>Lightning Comms</span>
+              <span>Where Every</span>
+              <span>Second Counts</span>
+            </h1>
+
+            <!-- 04 Zoom -->
+            <h1 class="headline-item" data-index="3">
+              <span>Natural Flow</span>
+              <span>Across Video</span>
+              <span>Without Borders</span>
+            </h1>
+          </div>
+        </section>
+
+        <!-- Center Column: Bare 26x26 Pixel Art Canvas Grid -->
+        <section class="col-center" aria-label="Pixel Grid Canvas">
+          <div class="pixel-grid-canvas" id="pixel-canvas">
+            <!-- 26x26 Precision Millimeter Lines -->
+            <div class="grid-lines" aria-hidden="true"></div>
+
+            <!-- Glitch Slices Layer -->
+            <div class="grid-glitch-slices" id="glitch-slices" aria-hidden="true"></div>
+
+            <!-- Single Pixel Mouse Cursor Follower -->
+            <div class="cursor-pixel" id="cursor-pixel" aria-hidden="true"></div>
+
+            <!-- Active Pixel Art Sticker -->
+            <div class="sticker-layer">
+              <img src="stickers/whatsapp.png" alt="WhatsApp Voice Translation Sticker" class="pixel-sticker-img" id="active-sticker-img">
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Column: Editorial Copy (Aligned to Bottom Right of Grid) -->
+        <section class="col-right" aria-label="Editorial Copy">
+          <div class="editorial-container">
+            <!-- 01 WhatsApp -->
+            <p class="editorial-copy active" data-index="0">
+              Receive an international Spanish, German, or Japanese audio note, or jump into a WhatsApp desktop call. LiveScript listens in real-time, automatically identifying the incoming spoken language and projecting crisp subtitles right in your Dynamic Notch without interrupting your conversation flow.
+            </p>
+
+            <!-- 02 Teams -->
+            <p class="editorial-copy" data-index="1">
+              Multinational enterprise board calls shouldn't wait for cloud lag or choppy server relays. Powered 100% locally by Apple Silicon Neural Engine, LiveScript delivers live transcriptions under 38ms directly onto your screen, keeping executive discussions seamlessly synchronized across timezones.
+            </p>
+
+            <!-- 03 Discord -->
+            <p class="editorial-copy" data-index="2">
+              In fast-paced raids and competitive lobbies, language barriers cost matches. Whether a teammate calls out in German <em>("Neun!")</em>, French, or Korean, LiveScript translates battlefield speech into instantaneous tactical English right in your headset and notch overlay.
+            </p>
+
+            <!-- 04 Zoom -->
+            <p class="editorial-copy" data-index="3">
+              From global client webinars to 1-on-1 interviews on Zoom and Google Meet, speak freely in your native tongue. LiveScript bridges languages with on-device privacy, zero telemetry, and seamless hardware integration into macOS.
+            </p>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- Scroll Track Steps (4 Full 100vh Steps Driving the Pinned Scroll) -->
+    <div class="scroll-track" id="scroll-track">
+      <div class="scroll-step" id="step-0" data-slide="0"></div>
+      <div class="scroll-step" id="step-1" data-slide="1"></div>
+      <div class="scroll-step" id="step-2" data-slide="2"></div>
+      <div class="scroll-step" id="step-3" data-slide="3"></div>
+    </div>
+
+  </main>
+
+  <!-- Free-Roaming Dynamic Download Pill (Floats freely across screen) -->
+  <a href="LiveScript.dmg" download class="floating-download-pill" id="floating-download-pill" title="Click or Drag — Free for macOS">
+    <span class="pill-dot"></span>
+    <span class="pill-icon">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="7 10 12 15 17 10"></polyline>
+        <line x1="12" y1="15" x2="12" y2="3"></line>
+      </svg>
+    </span>
+    <span class="pill-text">Download for Mac</span>
+    <span class="pill-badge">Free .DMG</span>
+  </a>
+
+  <!-- Bottom Studio Bar (Exact 4-Column Layout as Video) -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-col">
+        <span>From MacBook</span>
+      </div>
+      <div class="footer-col">
+        <span>On-Device Engine</span>
+      </div>
+      <div class="footer-col">
+        <span>Since 2026</span>
+      </div>
+      <div class="footer-col">
+        <span>LiveScript v1.0</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
