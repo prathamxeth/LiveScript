@@ -290,6 +290,8 @@ public struct DynamicNotchView: View {
 
                 Spacer()
 
+                quickActionControls
+
                 targetLanguageSelectionPill
             }
             .padding(.bottom, 2)
@@ -433,6 +435,53 @@ public struct DynamicNotchView: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+
+    // MARK: - Quick Action Controls (Clear & Pause/Continue Buttons)
+    private var quickActionControls: some View {
+        HStack(spacing: 5) {
+            Button {
+                transcriptionManager.clearCurrentScreen()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 8.5, weight: .bold))
+                    Text("Clear")
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                }
+                .foregroundStyle(secondaryInputTextColor)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4.5)
+                .background(pillBackground)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                if transcriptionManager.isPaused {
+                    transcriptionManager.resumeTranslation()
+                } else {
+                    transcriptionManager.pauseTranslation()
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: transcriptionManager.isPaused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                    Text(transcriptionManager.isPaused ? "Continue" : "Pause")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(transcriptionManager.isPaused ? Color.white : secondaryInputTextColor)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4.5)
+                .background(
+                    transcriptionManager.isPaused
+                        ? LiveScriptTheme.Colors.translationSapphire
+                        : pillBackground
+                )
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -684,47 +733,103 @@ public struct CameraVoiceCommandMarqueeView: View {
                         .stroke(LiveScriptTheme.Colors.translationSapphire.opacity(0.40), lineWidth: 0.8)
                 )
                 .transition(.opacity.combined(with: .scale(scale: 0.95)))
+            } else if transcriptionManager.isPaused {
+                HStack(spacing: 6) {
+                    Button {
+                        transcriptionManager.resumeTranslation()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text("Continue")
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                        }
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(LiveScriptTheme.Colors.translationSapphire))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        transcriptionManager.clearCurrentScreen()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text("Clear")
+                                .font(.system(size: 11, weight: .medium, design: .rounded))
+                        }
+                        .foregroundStyle(isDarkMode ? Color.white.opacity(0.85) : Color.black.opacity(0.75))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.06)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.95)))
             } else {
                 let current = tips[currentIndex % tips.count]
-                HStack(spacing: 5) {
-                    Image(systemName: current.icon)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(isDarkMode ? LiveScriptTheme.Colors.translationSapphire : Color(red: 0.16, green: 0.52, blue: 0.87))
+                Button {
+                    executeTip(current.id)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: current.icon)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(isDarkMode ? LiveScriptTheme.Colors.translationSapphire : Color(red: 0.16, green: 0.52, blue: 0.87))
 
-                    (
-                        Text(current.prefix)
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        +
-                        Text(current.command)
-                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                        +
-                        Text(current.suffix)
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        (
+                            Text(current.prefix)
+                                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            +
+                            Text(current.command)
+                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                            +
+                            Text(current.suffix)
+                                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        )
+                        .foregroundStyle(isDarkMode ? Color.white.opacity(0.85) : Color.black.opacity(0.75))
+                    }
+                    .id(currentIndex)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3.5)
+                    .background(
+                        Capsule()
+                            .fill(isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.05))
                     )
-                    .foregroundStyle(isDarkMode ? Color.white.opacity(0.85) : Color.black.opacity(0.75))
+                    .overlay(
+                        Capsule()
+                            .stroke(isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.08), lineWidth: 0.7)
+                    )
                 }
-                .id(currentIndex)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3.5)
-                .background(
-                    Capsule()
-                        .fill(isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.05))
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.08), lineWidth: 0.7)
-                )
+                .buttonStyle(.plain)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .animation(.easeInOut(duration: 0.6), value: currentIndex)
         .animation(.easeInOut(duration: 0.3), value: transcriptionManager.activeVoiceCommandFeedback)
+        .animation(.easeInOut(duration: 0.3), value: transcriptionManager.isPaused)
         .onAppear {
             startTimer()
         }
         .onDisappear {
             timerTask?.cancel()
             timerTask = nil
+        }
+    }
+
+    private func executeTip(_ id: Int) {
+        switch id {
+        case 0:
+            transcriptionManager.pauseTranslation()
+        case 1:
+            transcriptionManager.resumeTranslation()
+        case 2:
+            transcriptionManager.clearCurrentScreen()
+        case 3:
+            NSApplication.shared.terminate(nil)
+        default:
+            break
         }
     }
 

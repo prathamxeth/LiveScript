@@ -282,7 +282,7 @@ public final class TranscriptionManager {
         self.translatedTranscript = text
     }
 
-    /// Checks for user voice commands like "stop", "resume", "quit", "clear".
+    /// Checks for user voice commands like "stop", "resume", "continue", "quit", "clear".
     /// Returns true if a voice command was intercepted and executed.
     public func processVoiceCommands(in rawText: String) -> Bool {
         let cleaned = rawText
@@ -290,9 +290,10 @@ public final class TranscriptionManager {
             .lowercased()
             .trimmingCharacters(in: CharacterSet(charactersIn: ".,!?:;\"'"))
 
+        guard !cleaned.isEmpty else { return false }
+
         // 1. QUIT Command ("quit", "quit app", "exit", "exit app", "close app")
-        let quitCommands = ["quit", "quit app", "exit", "exit app", "close app", "quit livescript", "exit livescript"]
-        if quitCommands.contains(cleaned) || cleaned.hasSuffix(" quit") || cleaned.hasSuffix(" exit") {
+        if cleaned == "quit" || cleaned == "exit" || cleaned.hasPrefix("quit ") || cleaned.hasSuffix(" quit") || cleaned.hasPrefix("exit ") || cleaned.hasSuffix(" exit") || cleaned.contains("quit livescript") || cleaned.contains("exit livescript") {
             showVoiceCommandFeedback("Quitting LiveScript...")
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 350_000_000)
@@ -301,30 +302,21 @@ public final class TranscriptionManager {
             return true
         }
 
-        // 2. STOP / PAUSE Command ("stop", "pause", "stop translation", "pause translation")
-        let stopCommands = ["stop", "pause", "stop translation", "pause translation", "stop listening", "pause transcription"]
-        if stopCommands.contains(cleaned) || cleaned.hasSuffix(" stop") || cleaned.hasSuffix(" pause") {
-            self.isPaused = true
-            self.statusMessage = "Paused (Say 'resume' to continue)"
-            showVoiceCommandFeedback("Translation Stopped")
+        // 2. CLEAR Command ("clear", "clear screen", "clear text", "reset", "erase", "clean screen")
+        if cleaned == "clear" || cleaned == "reset" || cleaned.contains("clear") || cleaned.contains("reset screen") || cleaned.contains("erase") {
+            clearCurrentScreen()
             return true
         }
 
-        // 3. RESUME / START Command ("resume", "start", "continue", "resume translation", "start translation")
-        let resumeCommands = ["resume", "start", "continue", "resume translation", "start translation", "start listening"]
-        if resumeCommands.contains(cleaned) || cleaned.hasSuffix(" resume") || cleaned.hasSuffix(" start") {
-            self.isPaused = false
-            self.statusMessage = "Translating Live"
-            showVoiceCommandFeedback("Translation Resumed")
+        // 3. RESUME / CONTINUE Command ("continue", "resume", "start", "keep going", "unpause")
+        if cleaned == "continue" || cleaned == "resume" || cleaned == "start" || cleaned.contains("continue") || cleaned.contains("resume") || cleaned.hasPrefix("start ") || cleaned.hasSuffix(" start") || cleaned.contains("keep going") || cleaned.contains("unpause") {
+            resumeTranslation()
             return true
         }
 
-        // 4. CLEAR Command ("clear", "clear screen", "clear text", "reset")
-        let clearCommands = ["clear", "clear screen", "clear text", "reset"]
-        if clearCommands.contains(cleaned) {
-            self.currentTranscript = ""
-            self.translatedTranscript = ""
-            showVoiceCommandFeedback("Screen Cleared")
+        // 4. STOP / PAUSE Command ("stop", "pause", "halt")
+        if cleaned == "stop" || cleaned == "pause" || cleaned.contains("stop translation") || cleaned.contains("pause translation") || cleaned.hasSuffix(" stop") || cleaned.hasSuffix(" pause") || cleaned.hasPrefix("stop ") || cleaned.hasPrefix("pause ") {
+            pauseTranslation()
             return true
         }
 
@@ -700,6 +692,28 @@ public final class TranscriptionManager {
         currentTranscript = ""
         translatedTranscript = ""
         statusMessage = "Paused"
+    }
+
+    /// Clears currently displayed transcription and translation on screen
+    public func clearCurrentScreen() {
+        self.currentTranscript = ""
+        self.translatedTranscript = ""
+        showVoiceCommandFeedback("Screen Cleared")
+    }
+
+    /// Resumes active translation
+    public func resumeTranslation() {
+        self.isPaused = false
+        self.statusMessage = "Translating Live"
+        showVoiceCommandFeedback("Translation Resumed")
+        restartRecognitionImmediately()
+    }
+
+    /// Pauses active translation
+    public func pauseTranslation() {
+        self.isPaused = true
+        self.statusMessage = "Paused (Click or say 'continue')"
+        showVoiceCommandFeedback("Translation Stopped")
     }
 
     /// Clears transcript and history
