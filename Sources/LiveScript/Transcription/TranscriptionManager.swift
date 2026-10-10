@@ -155,16 +155,16 @@ public final class TranscriptionManager {
             translationTask = Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 let sourceLang = self.detectedLanguageName ?? AppSettings.shared.selectedLanguage.languageName
-                let sourceCode = self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode
-                let translated = await IntelligentTranslationService.shared.translate(
+                let sourceCode = self.detectedLanguageCode ?? "auto"
+                let result = await IntelligentTranslationService.shared.translate(
                     text: self.currentTranscript,
                     sourceLanguage: sourceLang,
                     sourceCode: sourceCode,
                     targetLanguage: targetName,
                     targetCode: code
                 )
-                if !Task.isCancelled && !translated.isEmpty {
-                    self.translatedTranscript = translated
+                if !Task.isCancelled && !result.translatedText.isEmpty {
+                    self.translatedTranscript = result.translatedText
                 }
             }
         }
@@ -367,29 +367,16 @@ public final class TranscriptionManager {
         if isPaused { return }
 
         self.isSpeaking = true
-        // 1. Spoken input text ALWAYS displays instantly in its native language!
+        // 1. Spoken input text displays immediately
         self.currentTranscript = trimmed
 
-        // Detect language dynamically if speech is coherent (Hindi, Spanish, French, German, Japanese, Chinese, etc.)
-        if trimmed.cou7nt >= 3 {
-            let recognizer = NLLanguageRecognizer()
-            recognizer.processString(trimmed)
-            if let dominant = recognizer.dominantLanguage {
-                let code = dominant.rawValue
-                self.detectedLanguageCode = code
-                let englishLocale = Locale(identifier: "en-US")
-                if let name = englishLocale.localizedString(forLanguageCode: code), !name.isEmpty {
-                    self.detectedLanguageName = name
-                }
-
-                // If input and target languages are the same, translation is not needed
-                if AppSettings.shared.isSameAsTarget(inputCode: code, targetCode: AppSettings.shared.targetLanguageCode) {
-                    self.translatedTranscript = ""
-                }
-            }
+        // Check if text already contains non-Latin scripts (Devanagari, Hanzi, Kana, Arabic, Cyrillic, etc.)
+        if let direct = IntelligentTranslationService.shared.detectScriptDirectly(for: trimmed) {
+            self.detectedLanguageCode = direct.code
+            self.detectedLanguageName = direct.name
         }
 
-        // 2. Simultaneous streaming translation:
+        // 2. Dynamic Streaming Translation & Automatic Language Recognition
         let effectiveInputCode = self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode
         let isSameLanguage = AppSettings.shared.isSameAsTarget(inputCode: effectiveInputCode, targetCode: AppSettings.shared.targetLanguageCode)
 
@@ -410,6 +397,9 @@ public final class TranscriptionManager {
             dispatchIntelligentTranslation(for: trimmed, isFinal: isFinal)
         } else if isSameLanguage {
             self.translatedTranscript = ""
+        } else {
+            // When not translating, detect language & convert Romanized speech into native script
+            dispatchLanguageDetectionOnly(for: trimmed)
         }
 
         resetSilenceTimer()
@@ -424,7 +414,7 @@ public final class TranscriptionManager {
         }
 
         let sourceLang = self.detectedLanguageName ?? AppSettings.shared.selectedLanguage.languageName
-        let sourceCode = self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode
+        let sourceCode = self.detectedLanguageCode ?? "auto"
         let targetLang = AppSettings.shared.targetLanguage?.languageName ?? AppSettings.shared.targetLanguage?.displayName ?? "Japanese"
         let targetCode = AppSettings.shared.targetLanguageCode
 
@@ -440,7 +430,7 @@ public final class TranscriptionManager {
         Task { @MainActor [weak self] in
             guard let self = self, self.isRunning else { return }
 
-            let translated = await IntelligentTranslationService.shared.translate(
+            let result = await IntelligentTranslationService.shared.translate(
                 text: text,
                 sourceLanguage: sourceLang,
                 sourceCode: sourceCode,
@@ -449,10 +439,53 @@ public final class TranscriptionManager {
             )
 
             guard self.isRunning else { return }
-            // Ensure monotonic updates: newer speech results always update the UI immediately
-            if seq >= self.latestCompletedSequence && !translated.isEmpty && translated.caseInsensitiveCompare(text) != .orderedSame {
+
+            // 1. Update detected language accurately from neural recognition
+            if let detectedCode = result.detectedSourceCode {
+                let baseCode = detectedCode.components(separatedBy: "-").first?.lowercased() ?? detectedCode.lowercased()
+                self.detectedLanguageCode = baseCode
+                let englishLocale = Locale(identifier: "en-US")
+                if let name = englishLocale.localizedString(forLanguageCode: baseCode), !name.isEmpty {
+                    self.detectedLanguageName = name
+                }
+            }
+
+            // 2. Transliterate Romanized speech to native script (e.g. "tum kya..." -> "तुम क्या कर रहे हो", "ni hao" -> "你好")
+            if let native = result.nativeTranscript, !native.isEmpty {
+                if self.currentTranscript == text || self.currentTranscript.caseInsensitiveCompare(text) == .orderedSame {
+                    self.currentTranscript = native
+                }
+            }
+
+            // 3. Update translated transcript
+            let effectiveInput = self.detectedLanguageCode ?? AppSettings.shared.selectedLanguageCode
+            if AppSettings.shared.isSameAsTarget(inputCode: effectiveInput, targetCode: targetCode) {
+                self.translatedTranscript = ""
+            } else if seq >= self.latestCompletedSequence && !result.translatedText.isEmpty && result.translatedText.caseInsensitiveCompare(text) != .orderedSame {
                 self.latestCompletedSequence = seq
-                self.translatedTranscript = translated
+                self.translatedTranscript = result.translatedText
+            }
+        }
+    }
+
+    private func dispatchLanguageDetectionOnly(for text: String) {
+        Task { @MainActor [weak self] in
+            guard let self = self, self.isRunning else { return }
+            let (detectedCode, detectedName, nativeTranscript) = await IntelligentTranslationService.shared.detectLanguageAndNativeScript(text: text)
+            guard self.isRunning else { return }
+
+            if let code = detectedCode {
+                let baseCode = code.components(separatedBy: "-").first?.lowercased() ?? code.lowercased()
+                self.detectedLanguageCode = baseCode
+                if let name = detectedName {
+                    self.detectedLanguageName = name
+                }
+            }
+
+            if let native = nativeTranscript, !native.isEmpty {
+                if self.currentTranscript == text || self.currentTranscript.caseInsensitiveCompare(text) == .orderedSame {
+                    self.currentTranscript = native
+                }
             }
         }
     }

@@ -298,14 +298,14 @@ public struct DynamicNotchView: View {
                 quickLanguageDropdownView
             }
 
-            // 2. Camera Voice Command Marquee displayed directly below Mac camera (moved above by 10dp)
+            // 2. Camera Voice Command Marquee displayed directly below Mac camera (moved below by 5dp)
             HStack {
                 Spacer()
                 CameraVoiceCommandMarqueeView(
                     transcriptionManager: transcriptionManager,
                     isDarkMode: isDarkMode
                 )
-                .offset(y: -10)
+                .offset(y: -5)
                 Spacer()
             }
             .padding(.top, -4)
@@ -642,14 +642,16 @@ public struct CameraVoiceCommandMarqueeView: View {
     private struct VoiceTip: Identifiable {
         let id: Int
         let icon: String
-        let phrase: String
+        let prefix: String
+        let command: String
+        let suffix: String
     }
 
     private let tips: [VoiceTip] = [
-        VoiceTip(id: 0, icon: "stop.circle.fill", phrase: "Say “stop” to pause translation"),
-        VoiceTip(id: 1, icon: "play.circle.fill", phrase: "Say “continue” to resume translation"),
-        VoiceTip(id: 2, icon: "arrow.counterclockwise.circle.fill", phrase: "Say “clear” to reset screen"),
-        VoiceTip(id: 3, icon: "power.circle.fill", phrase: "Say “quit” to exit LiveScript")
+        VoiceTip(id: 0, icon: "stop.circle.fill", prefix: "Say ", command: "“stop”", suffix: " to pause translation"),
+        VoiceTip(id: 1, icon: "play.circle.fill", prefix: "Say ", command: "“continue”", suffix: " to resume translation"),
+        VoiceTip(id: 2, icon: "arrow.counterclockwise.circle.fill", prefix: "Say ", command: "“clear”", suffix: " to reset screen"),
+        VoiceTip(id: 3, icon: "power.circle.fill", prefix: "Say ", command: "“quit”", suffix: " to exit LiveScript")
     ]
 
     @State private var currentIndex: Int = 0
@@ -663,16 +665,16 @@ public struct CameraVoiceCommandMarqueeView: View {
     public var body: some View {
         ZStack {
             if let feedback = transcriptionManager.activeVoiceCommandFeedback {
-                HStack(spacing: 5) {
+                HStack(spacing: 5.5) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 9.5, weight: .bold))
+                        .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(LiveScriptTheme.Colors.translationSapphire)
                     Text(feedback)
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
                         .foregroundStyle(LiveScriptTheme.Colors.translationSapphire)
                 }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3.5)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 4)
                 .background(
                     Capsule()
                         .fill(LiveScriptTheme.Colors.translationSapphire.opacity(isDarkMode ? 0.22 : 0.12))
@@ -684,18 +686,26 @@ public struct CameraVoiceCommandMarqueeView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.95)))
             } else {
                 let current = tips[currentIndex % tips.count]
-                HStack(spacing: 5) {
+                HStack(spacing: 5.5) {
                     Image(systemName: current.icon)
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(isDarkMode ? LiveScriptTheme.Colors.translationSapphire : Color(red: 0.16, green: 0.52, blue: 0.87))
 
-                    Text(current.phrase)
-                        .font(.system(size: 10, weight: .medium, design: .rounded))
-                        .foregroundStyle(isDarkMode ? Color.white.opacity(0.70) : Color.black.opacity(0.65))
+                    (
+                        Text(current.prefix)
+                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                        +
+                        Text(current.command)
+                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        +
+                        Text(current.suffix)
+                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    )
+                    .foregroundStyle(isDarkMode ? Color.white.opacity(0.85) : Color.black.opacity(0.75))
                 }
                 .id(currentIndex)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3.5)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 4)
                 .background(
                     Capsule()
                         .fill(isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.05))

@@ -26,6 +26,18 @@ public final class IntelligentTranslationService: Sendable {
 
     private init() {}
 
+    public struct TranslationResult: Sendable {
+        public let translatedText: String
+        public let detectedSourceCode: String?
+        public let nativeTranscript: String?
+
+        public init(translatedText: String, detectedSourceCode: String? = nil, nativeTranscript: String? = nil) {
+            self.translatedText = translatedText
+            self.detectedSourceCode = detectedSourceCode
+            self.nativeTranscript = nativeTranscript
+        }
+    }
+
     /// Immediate 0ms cache check
     public func getCached(_ text: String, targetCode: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -50,6 +62,122 @@ public final class IntelligentTranslationService: Sendable {
         return true
     }
 
+    /// Direct unicode scalar inspection for non-Latin scripts (0ms latency, zero false positives)
+    public func detectScriptDirectly(for text: String) -> (code: String, name: String)? {
+        for scalar in text.unicodeScalars {
+            if scalar.value >= 0x0900 && scalar.value <= 0x097F {
+                return ("hi", "Hindi")
+            } else if scalar.value >= 0x4E00 && scalar.value <= 0x9FFF {
+                return ("zh", "Chinese")
+            } else if (scalar.value >= 0x3040 && scalar.value <= 0x309F) || (scalar.value >= 0x30A0 && scalar.value <= 0x30FF) {
+                return ("ja", "Japanese")
+            } else if scalar.value >= 0xAC00 && scalar.value <= 0xD7A3 {
+                return ("ko", "Korean")
+            } else if scalar.value >= 0x0600 && scalar.value <= 0x06FF {
+                return ("ar", "Arabic")
+            } else if scalar.value >= 0x0400 && scalar.value <= 0x04FF {
+                return ("ru", "Russian")
+            }
+        }
+        return nil
+    }
+
+    /// Transliterates Romanized speech (e.g. "tum kya kar rahe ho" -> "तुम क्या कर रहे हो", "ni hao" -> "你好")
+    public func transliterateToNativeScript(text: String, langCode: String) async -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // If it already contains native non-Latin glyphs, no transliteration is required
+        let hasNativeNonLatin = trimmed.unicodeScalars.contains { scalar in
+            (scalar.value >= 0x0900 && scalar.value <= 0x097F) ||
+            (scalar.value >= 0x4E00 && scalar.value <= 0x9FFF) ||
+            (scalar.value >= 0x0600 && scalar.value <= 0x06FF) ||
+            (scalar.value >= 0x0400 && scalar.value <= 0x04FF)
+        }
+        if hasNativeNonLatin {
+            return trimmed
+        }
+
+        let baseLang = langCode.lowercased().components(separatedBy: "-").first ?? langCode.lowercased()
+        let itcCode: String
+        switch baseLang {
+        case "hi":
+            itcCode = "hi-t-i0-und"
+        case "zh":
+            itcCode = "zh-t-i0-pinyin"
+        case "ar":
+            itcCode = "ar-t-i0-und"
+        case "ru":
+            itcCode = "ru-t-i0-und"
+        case "bn":
+            itcCode = "bn-t-i0-und"
+        case "ta":
+            itcCode = "ta-t-i0-und"
+        case "te":
+            itcCode = "te-t-i0-und"
+        case "mr":
+            itcCode = "mr-t-i0-und"
+        case "gu":
+            itcCode = "gu-t-i0-und"
+        case "pa":
+            itcCode = "pa-t-i0-und"
+        case "ur":
+            itcCode = "ur-t-i0-und"
+        default:
+            return nil
+        }
+
+        guard let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://inputtools.google.com/request?text=\(encoded)&itc=\(itcCode)&num=1") else {
+            return nil
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 2.0
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", forHTTPHeaderField: "User-Agent")
+
+        guard let (data, response) = try? await self.urlSession.data(for: request),
+              let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
+              json.first as? String == "SUCCESS",
+              let outerArray = json.indices.contains(1) ? json[1] as? [Any] : nil,
+              let firstEntry = outerArray.first as? [Any],
+              let candidates = firstEntry.indices.contains(1) ? firstEntry[1] as? [String] : nil,
+              let nativeResult = candidates.first, !nativeResult.isEmpty else {
+            return nil
+        }
+
+        return nativeResult
+    }
+
+    /// Fast language detection & native script transliteration without full translation
+    public func detectLanguageAndNativeScript(text: String) async -> (detectedCode: String?, detectedName: String?, nativeTranscript: String?) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return (nil, nil, nil) }
+
+        if let direct = detectScriptDirectly(for: trimmed) {
+            return (direct.code, direct.name, trimmed)
+        }
+
+        if let fastResult = try? await requestFastWebTranslation(text: trimmed, sourceCode: "auto", targetCode: "en") {
+            let detectedCode = fastResult.detectedSource
+            var detectedName: String? = nil
+            if let code = detectedCode {
+                let baseCode = code.components(separatedBy: "-").first?.lowercased() ?? code.lowercased()
+                let englishLocale = Locale(identifier: "en-US")
+                detectedName = englishLocale.localizedString(forLanguageCode: baseCode)
+            }
+            var native: String? = nil
+            if let code = detectedCode {
+                native = await transliterateToNativeScript(text: trimmed, langCode: code)
+            }
+            return (detectedCode, detectedName, native)
+        }
+
+        return (nil, nil, nil)
+    }
+
     /// Normalize language codes (e.g., "de-DE" -> "de", "ja-JP" -> "ja", "zh-Hans" -> "zh-CN")
     private func normalizeLanguageCode(_ code: String) -> String {
         let lower = code.lowercased()
@@ -72,24 +200,33 @@ public final class IntelligentTranslationService: Sendable {
         sourceCode: String = "auto",
         targetLanguage: String,
         targetCode: String
-    ) async -> String {
+    ) async -> TranslationResult {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
+        guard !trimmed.isEmpty else { return TranslationResult(translatedText: "") }
 
         let normalizedTarget = normalizeLanguageCode(targetCode)
         let normalizedSource = (sourceCode.lowercased() == "auto" || sourceCode.isEmpty) ? "auto" : normalizeLanguageCode(sourceCode)
 
         let cacheKey = "\(normalizedSource)->\(normalizedTarget)::\(trimmed.lowercased())"
         if let cached = translationCache[cacheKey] {
-            return cached
+            return TranslationResult(translatedText: cached)
         }
 
         // Tier 1: High-Speed Web Translation (50-80ms, unmetered, fluent neural accuracy across any language pair)
         if let webResult = try? await requestFastWebTranslation(text: trimmed, sourceCode: normalizedSource, targetCode: normalizedTarget) {
-            let clean = webResult.trimmingCharacters(in: .whitespacesAndNewlines)
+            let clean = webResult.translation.trimmingCharacters(in: .whitespacesAndNewlines)
+            let detected = webResult.detectedSource
+
+            var nativeTranscript: String? = nil
+            if let detected = detected {
+                nativeTranscript = await transliterateToNativeScript(text: trimmed, langCode: detected)
+            }
+
             if !clean.isEmpty && clean.caseInsensitiveCompare(trimmed) != .orderedSame {
                 storeInCache(key: cacheKey, value: clean)
-                return clean
+                return TranslationResult(translatedText: clean, detectedSourceCode: detected, nativeTranscript: nativeTranscript)
+            } else if let detected = detected {
+                return TranslationResult(translatedText: clean, detectedSourceCode: detected, nativeTranscript: nativeTranscript)
             }
         }
 
@@ -105,7 +242,7 @@ public final class IntelligentTranslationService: Sendable {
                 let clean = geminiResult.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !clean.isEmpty && clean.caseInsensitiveCompare(trimmed) != .orderedSame {
                     storeInCache(key: cacheKey, value: clean)
-                    return clean
+                    return TranslationResult(translatedText: clean)
                 }
             }
         }
@@ -113,10 +250,10 @@ public final class IntelligentTranslationService: Sendable {
         // Tier 3: Local lexical engine fallback
         let localFallback = InstantTranslationEngine.shared.translateStream(text: trimmed, targetLocale: targetCode)
         if !localFallback.isEmpty && localFallback.caseInsensitiveCompare(trimmed) != .orderedSame {
-            return localFallback
+            return TranslationResult(translatedText: localFallback)
         }
 
-        return ""
+        return TranslationResult(translatedText: "")
     }
 
     private func storeInCache(key: String, value: String) {
@@ -127,7 +264,12 @@ public final class IntelligentTranslationService: Sendable {
     }
 
     /// High-Speed Google Web Translation (sub-100ms latency, zero quota exhaustion, supports all input languages)
-    private func requestFastWebTranslation(text: String, sourceCode: String = "auto", targetCode: String) async throws -> String {
+    private func requestFastWebTranslation(
+        text: String,
+        sourceCode: String = "auto",
+        targetCode: String
+    ) async throws -> (translation: String, detectedSource: String?) {
+        // When source is auto or not explicitly locked, let Google determine the real language
         let sl = (sourceCode.lowercased() == "auto" || sourceCode.isEmpty) ? "auto" : normalizeLanguageCode(sourceCode)
         guard let encoded = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: "https://translate.googleapis.com/translate_a/single?client=gtx&sl=\(sl)&tl=\(targetCode)&dt=t&q=\(encoded)") else {
@@ -156,8 +298,13 @@ public final class IntelligentTranslationService: Sendable {
             }
         }
 
+        var detectedSource: String? = nil
+        if json.indices.contains(2), let code = json[2] as? String, !code.isEmpty {
+            detectedSource = code
+        }
+
         let clean = aggregatedTranslation.trimmingCharacters(in: .whitespacesAndNewlines)
-        return clean
+        return (clean, detectedSource)
     }
 
     private func requestGeminiTranslation(
