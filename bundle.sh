@@ -42,13 +42,21 @@ rm -rf "${DMG_STAGING}"
 
 echo "✅ Created: LiveScript.dmg"
 
-# 3. Copy download packages to ~/Downloads
+# 3. Copy download packages to ~/Downloads and ~/Documents
 DOWNLOADS_DIR="${HOME}/Downloads"
 if [ -d "${DOWNLOADS_DIR}" ]; then
     echo "💾 Copying packages to ${DOWNLOADS_DIR}..."
     cp "LiveScript.dmg" "${DOWNLOADS_DIR}/LiveScript.dmg"
     cp "LiveScript.zip" "${DOWNLOADS_DIR}/LiveScript.zip"
     echo "✅ Saved download files to: ${DOWNLOADS_DIR}/LiveScript.dmg and .zip"
+fi
+
+DOCUMENTS_DIR="${HOME}/Documents"
+if [ -d "${DOCUMENTS_DIR}" ]; then
+    echo "💾 Copying packages to ${DOCUMENTS_DIR}..."
+    cp "LiveScript.dmg" "${DOCUMENTS_DIR}/LiveScript.dmg"
+    cp "LiveScript.zip" "${DOCUMENTS_DIR}/LiveScript.zip"
+    echo "✅ Saved packages to: ${DOCUMENTS_DIR}/LiveScript.dmg and .zip"
 fi
 
 # 4. Install LiveScript.app into /Applications
