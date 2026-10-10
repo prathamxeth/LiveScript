@@ -81,12 +81,12 @@
   --theme-btn-text: #1b1f27;
   --theme-btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.04), inset 0 1px 1px rgba(255, 255, 255, 0.8);
 
-  /* Header Download Button */
-  --btn-download-bg: rgba(27, 31, 39, 0.88);
-  --btn-download-hover-bg: #000000;
-  --btn-download-text: #ffffff;
-  --btn-download-border: rgba(255, 255, 255, 0.22);
-  --btn-download-shadow: 0 2px 8px rgba(27, 31, 39, 0.14), inset 0 1px 1px rgba(255, 255, 255, 0.32);
+  /* Header Download Button (Light Mode) */
+  --btn-download-bg: rgba(0, 0, 0, 0.05);
+  --btn-download-hover-bg: rgba(0, 0, 0, 0.09);
+  --btn-download-text: #1b1f27;
+  --btn-download-border: rgba(0, 0, 0, 0.10);
+  --btn-download-shadow: 0 2px 8px rgba(0, 0, 0, 0.04), inset 0 1px 1.2px rgba(255, 255, 255, 0.85);
 
   /* Central Stage Canvas */
   --canvas-bg: rgba(255, 255, 255, 0.55);
@@ -98,17 +98,26 @@
     inset 0 -1px 1.5px rgba(27, 31, 39, 0.04);
   --cursor-pixel-color: #1b1f27;
 
-  /* Floating Roaming Download Pill */
-  --floating-pill-bg: rgba(20, 23, 29, 0.86);
-  --floating-pill-text: #ffffff;
-  --floating-pill-border: rgba(255, 255, 255, 0.22);
+  /* Floating Roaming Download Pill (Light Mode: Apple Clear Liquid Glass Light) */
+  --floating-pill-bg: rgba(255, 255, 255, 0.78);
+  --floating-pill-hover-bg: rgba(255, 255, 255, 0.92);
+  --floating-pill-text: #1b1f27;
+  --floating-pill-border: rgba(0, 0, 0, 0.10);
+  --floating-pill-hover-border: rgba(107, 64, 26, 0.28);
   --floating-pill-shadow: 
-    0 16px 36px rgba(0, 0, 0, 0.28),
-    0 3px 8px rgba(0, 0, 0, 0.12),
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.35),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.4);
-  --floating-specular-start: rgba(255, 255, 255, 0.24);
-  --floating-specular-mid: rgba(255, 255, 255, 0.04);
+    0 16px 36px rgba(0, 0, 0, 0.08),
+    0 3px 8px rgba(0, 0, 0, 0.04),
+    inset 0 1.5px 2px rgba(255, 255, 255, 1),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.04);
+  --floating-pill-hover-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.12),
+    0 4px 12px rgba(0, 0, 0, 0.05),
+    inset 0 1.5px 2px rgba(255, 255, 255, 1);
+  --floating-pill-drag-shadow:
+    0 24px 50px rgba(0, 0, 0, 0.15),
+    inset 0 1.5px 2px rgba(255, 255, 255, 1);
+  --floating-specular-start: rgba(255, 255, 255, 0.95);
+  --floating-specular-mid: rgba(255, 255, 255, 0.25);
 
   /* Ambient Liquid Blobs */
   --blob-1-gradient: radial-gradient(circle, rgba(200, 224, 245, 0.70) 0%, rgba(220, 238, 255, 0.25) 50%, transparent 75%);
@@ -180,16 +189,25 @@
       inset 0 -1px 1.5px rgba(0, 0, 0, 0.4);
     --cursor-pixel-color: #ffffff;
 
-    --floating-pill-bg: rgba(14, 16, 22, 0.88);
+    /* Floating Roaming Download Pill (Dark Mode: Apple Clear Liquid Glass Obsidian) */
+    --floating-pill-bg: rgba(16, 18, 24, 0.82);
+    --floating-pill-hover-bg: rgba(24, 26, 34, 0.90);
     --floating-pill-text: #ffffff;
-    --floating-pill-border: rgba(255, 255, 255, 0.24);
+    --floating-pill-border: rgba(255, 255, 255, 0.18);
+    --floating-pill-hover-border: rgba(255, 231, 204, 0.36);
     --floating-pill-shadow: 
       0 20px 48px rgba(0, 0, 0, 0.55),
-      0 4px 12px rgba(0, 0, 0, 0.24),
-      inset 0 1.5px 1.5px rgba(255, 255, 255, 0.35),
+      0 4px 12px rgba(0, 0, 0, 0.25),
+      inset 0 1.5px 1.5px rgba(255, 255, 255, 0.32),
       inset 0 -1px 1px rgba(0, 0, 0, 0.5);
+    --floating-pill-hover-shadow:
+      0 24px 50px rgba(0, 0, 0, 0.65),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.40);
+    --floating-pill-drag-shadow:
+      0 28px 58px rgba(0, 0, 0, 0.75),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.45);
     --floating-specular-start: rgba(255, 255, 255, 0.30);
-    --floating-specular-mid: rgba(255, 255, 255, 0.07);
+    --floating-specular-mid: rgba(255, 255, 255, 0.06);
 
     --blob-1-gradient: radial-gradient(circle, rgba(40, 134, 222, 0.32) 0%, rgba(40, 134, 222, 0.12) 50%, transparent 75%);
     --blob-2-gradient: radial-gradient(circle, rgba(120, 80, 240, 0.25) 0%, rgba(120, 80, 240, 0.08) 50%, transparent 75%);
@@ -255,16 +273,25 @@
     inset 0 -1px 1.5px rgba(0, 0, 0, 0.4);
   --cursor-pixel-color: #ffffff;
 
-  --floating-pill-bg: rgba(14, 16, 22, 0.88);
+  /* Floating Roaming Download Pill (Dark Mode: Apple Clear Liquid Glass Obsidian) */
+  --floating-pill-bg: rgba(16, 18, 24, 0.82);
+  --floating-pill-hover-bg: rgba(24, 26, 34, 0.90);
   --floating-pill-text: #ffffff;
-  --floating-pill-border: rgba(255, 255, 255, 0.24);
+  --floating-pill-border: rgba(255, 255, 255, 0.18);
+  --floating-pill-hover-border: rgba(255, 231, 204, 0.36);
   --floating-pill-shadow: 
     0 20px 48px rgba(0, 0, 0, 0.55),
-    0 4px 12px rgba(0, 0, 0, 0.24),
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.35),
+    0 4px 12px rgba(0, 0, 0, 0.25),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.32),
     inset 0 -1px 1px rgba(0, 0, 0, 0.5);
+  --floating-pill-hover-shadow:
+    0 24px 50px rgba(0, 0, 0, 0.65),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.40);
+  --floating-pill-drag-shadow:
+    0 28px 58px rgba(0, 0, 0, 0.75),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.45);
   --floating-specular-start: rgba(255, 255, 255, 0.30);
-  --floating-specular-mid: rgba(255, 255, 255, 0.07);
+  --floating-specular-mid: rgba(255, 255, 255, 0.06);
 
   --blob-1-gradient: radial-gradient(circle, rgba(40, 134, 222, 0.32) 0%, rgba(40, 134, 222, 0.12) 50%, transparent 75%);
   --blob-2-gradient: radial-gradient(circle, rgba(120, 80, 240, 0.25) 0%, rgba(120, 80, 240, 0.08) 50%, transparent 75%);
@@ -314,11 +341,11 @@
   --theme-btn-text: #1b1f27;
   --theme-btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.04), inset 0 1px 1px rgba(255, 255, 255, 0.8);
 
-  --btn-download-bg: rgba(27, 31, 39, 0.88);
-  --btn-download-hover-bg: #000000;
-  --btn-download-text: #ffffff;
-  --btn-download-border: rgba(255, 255, 255, 0.22);
-  --btn-download-shadow: 0 2px 8px rgba(27, 31, 39, 0.14), inset 0 1px 1px rgba(255, 255, 255, 0.32);
+  --btn-download-bg: rgba(0, 0, 0, 0.05);
+  --btn-download-hover-bg: rgba(0, 0, 0, 0.09);
+  --btn-download-text: #1b1f27;
+  --btn-download-border: rgba(0, 0, 0, 0.10);
+  --btn-download-shadow: 0 2px 8px rgba(0, 0, 0, 0.04), inset 0 1px 1.2px rgba(255, 255, 255, 0.85);
 
   --canvas-bg: rgba(255, 255, 255, 0.55);
   --canvas-border: rgba(255, 255, 255, 0.85);
@@ -329,16 +356,25 @@
     inset 0 -1px 1.5px rgba(27, 31, 39, 0.04);
   --cursor-pixel-color: #1b1f27;
 
-  --floating-pill-bg: rgba(20, 23, 29, 0.86);
-  --floating-pill-text: #ffffff;
-  --floating-pill-border: rgba(255, 255, 255, 0.22);
+  --floating-pill-bg: rgba(255, 255, 255, 0.78);
+  --floating-pill-hover-bg: rgba(255, 255, 255, 0.92);
+  --floating-pill-text: #1b1f27;
+  --floating-pill-border: rgba(0, 0, 0, 0.10);
+  --floating-pill-hover-border: rgba(107, 64, 26, 0.28);
   --floating-pill-shadow: 
-    0 16px 36px rgba(0, 0, 0, 0.28),
-    0 3px 8px rgba(0, 0, 0, 0.12),
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.35),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.4);
-  --floating-specular-start: rgba(255, 255, 255, 0.24);
-  --floating-specular-mid: rgba(255, 255, 255, 0.04);
+    0 16px 36px rgba(0, 0, 0, 0.08),
+    0 3px 8px rgba(0, 0, 0, 0.04),
+    inset 0 1.5px 2px rgba(255, 255, 255, 1),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.04);
+  --floating-pill-hover-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.12),
+    0 4px 12px rgba(0, 0, 0, 0.05),
+    inset 0 1.5px 2px rgba(255, 255, 255, 1);
+  --floating-pill-drag-shadow:
+    0 24px 50px rgba(0, 0, 0, 0.15),
+    inset 0 1.5px 2px rgba(255, 255, 255, 1);
+  --floating-specular-start: rgba(255, 255, 255, 0.95);
+  --floating-specular-mid: rgba(255, 255, 255, 0.25);
 
   --blob-1-gradient: radial-gradient(circle, rgba(200, 224, 245, 0.70) 0%, rgba(220, 238, 255, 0.25) 50%, transparent 75%);
   --blob-2-gradient: radial-gradient(circle, rgba(215, 245, 230, 0.60) 0%, rgba(230, 250, 240, 0.20) 50%, transparent 75%);
@@ -738,12 +774,13 @@ body::before {
   font-size: 0.64rem;
   font-weight: 700;
   text-transform: uppercase;
-  color: #2ed573;
-  background-color: rgba(46, 213, 115, 0.16);
-  border: 1px solid rgba(46, 213, 115, 0.32);
+  color: var(--nav-active-text);
+  background-color: var(--nav-active-bg);
+  border: 1px solid var(--nav-active-border);
   padding: 3px 8px;
   border-radius: 100px;
   letter-spacing: 0.04em;
+  transition: color 0.35s ease, background-color 0.35s ease, border-color 0.35s ease;
 }
 
 /* =========================================
@@ -1124,6 +1161,7 @@ body::before {
 
 /* =========================================
    FREE-ROAMING FLOATING DOWNLOAD PILL (Apple Clear Liquid Glass)
+   Dynamic Light / Dark Mode Adaptation, Specular Rim, No Green Light
    ========================================= */
 .floating-download-pill {
   position: fixed;
@@ -1132,8 +1170,8 @@ body::before {
   z-index: 999;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 18px 10px 14px;
+  gap: 9px;
+  padding: 10px 18px 10px 15px;
   background: var(--floating-pill-bg);
   backdrop-filter: blur(28px) saturate(200%);
   -webkit-backdrop-filter: blur(28px) saturate(200%);
@@ -1153,7 +1191,7 @@ body::before {
   touch-action: none;
   will-change: transform;
   transform: translate3d(0, 0, 0);
-  transition: box-shadow 0.25s ease, border-color 0.25s ease, background 0.35s ease;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease, background 0.35s ease, color 0.35s ease;
 }
 
 .floating-download-pill::before {
@@ -1175,39 +1213,16 @@ body::before {
 }
 
 .floating-download-pill.hovered {
-  box-shadow: 
-    0 20px 44px rgba(0, 0, 0, 0.45),
-    0 4px 12px rgba(0, 0, 0, 0.22),
-    0 0 0 2px rgba(46, 213, 115, 0.45);
-  border-color: rgba(46, 213, 115, 0.65);
+  background: var(--floating-pill-hover-bg);
+  box-shadow: var(--floating-pill-hover-shadow);
+  border-color: var(--floating-pill-hover-border);
 }
 
 .floating-download-pill.dragging {
   cursor: grabbing;
-  box-shadow: 
-    0 24px 50px rgba(0, 0, 0, 0.55),
-    0 0 0 2px rgba(46, 213, 115, 0.65);
-}
-
-.floating-download-pill .pill-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: #2ed573;
-  box-shadow: 0 0 8px #2ed573, 0 0 2px #2ed573;
-  animation: pill-pulse 1.8s ease-in-out infinite;
-  flex-shrink: 0;
-}
-
-@keyframes pill-pulse {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(1.35);
-    opacity: 0.75;
-  }
+  background: var(--floating-pill-hover-bg);
+  box-shadow: var(--floating-pill-drag-shadow);
+  border-color: var(--floating-pill-hover-border);
 }
 
 .floating-download-pill .pill-icon {
@@ -1215,7 +1230,7 @@ body::before {
   align-items: center;
   justify-content: center;
   color: var(--floating-pill-text);
-  transition: transform 0.2s ease;
+  transition: transform 0.2s ease, color 0.35s ease;
 }
 
 .floating-download-pill:hover .pill-icon {
@@ -1225,4 +1240,5 @@ body::before {
 .floating-download-pill .pill-text {
   color: var(--floating-pill-text);
   white-space: nowrap;
+  transition: color 0.35s ease;
 }
