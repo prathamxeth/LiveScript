@@ -297,13 +297,15 @@ public struct DynamicNotchView: View {
                     .foregroundStyle(secondaryInputTextColor)
 
                 if !transcriptionManager.currentTranscript.isEmpty {
-                    Text(transcriptionManager.currentTranscript)
-                        .font(.system(size: 19, weight: .bold, design: .default))
-                        .foregroundStyle(primaryInputTextColor)
-                        .lineSpacing(3)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
+                    FluidTypingTextView(
+                        text: transcriptionManager.currentTranscript,
+                        isSpeaking: transcriptionManager.isSpeaking,
+                        isItalic: false,
+                        baseFontSize: 19,
+                        enlargedFontSize: 22.5,
+                        primaryColor: primaryInputTextColor,
+                        isDarkMode: isDarkMode
+                    )
                 } else {
                     Text("Listening to incoming speech...")
                         .font(.system(size: 16.5, weight: .regular))
@@ -330,13 +332,15 @@ public struct DynamicNotchView: View {
 
                     let hasValidTranslation = !transcriptionManager.translatedTranscript.isEmpty && transcriptionManager.translatedTranscript.caseInsensitiveCompare(transcriptionManager.currentTranscript) != .orderedSame
                     if hasValidTranslation {
-                        Text(transcriptionManager.translatedTranscript)
-                            .font(.system(size: 19, weight: .semibold, design: .default).italic())
-                            .foregroundStyle(primaryTranslatedTextColor)
-                            .lineSpacing(3)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
+                        FluidTypingTextView(
+                            text: transcriptionManager.translatedTranscript,
+                            isSpeaking: transcriptionManager.isSpeaking || speechPlayer.isSpeaking,
+                            isItalic: true,
+                            baseFontSize: 19,
+                            enlargedFontSize: 22.5,
+                            primaryColor: primaryTranslatedTextColor,
+                            isDarkMode: isDarkMode
+                        )
                     } else {
                         Text(settings.isTranslating ? targetListeningStatus : "Transcribing live in notch...")
                             .font(.system(size: 16.5, weight: .regular).italic())
