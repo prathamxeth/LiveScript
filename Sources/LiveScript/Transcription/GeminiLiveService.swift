@@ -40,6 +40,7 @@ public final class GeminiLiveService: @unchecked Sendable {
     private var lastSpeechTimestamp: Date = Date()
     private var isDispatching: Bool = false
     private var pendingAudioQueue: [Data] = []
+    private var rateLimitBackoffUntil: Date = Date.distantPast
 
     private let sampleRate = 16000
     // Ultra-low latency speech threshold (~0.15s of speech)
@@ -167,13 +168,15 @@ public final class GeminiLiveService: @unchecked Sendable {
             accumulatedPCM.removeAll(keepingCapacity: true)
             speechDetected = false
 
-            if !isDispatching {
-                isDispatching = true
-                chunkToDispatch = chunk
-                keyToUse = self.currentAPIKey
-                targetLangToUse = self.targetLanguageName
-            } else {
-                pendingAudioQueue.append(chunk)
+            if Date() >= rateLimitBackoffUntil {
+                if !isDispatching {
+                    isDispatching = true
+                    chunkToDispatch = chunk
+                    keyToUse = self.currentAPIKey
+                    targetLangToUse = self.targetLanguageName
+                } else {
+                    pendingAudioQueue.append(chunk)
+                }
             }
         }
         stateLock.unlock()
@@ -281,6 +284,12 @@ public final class GeminiLiveService: @unchecked Sendable {
                 let code = apiError["code"] as? Int ?? 0
                 let message = apiError["message"] as? String ?? "Unknown Gemini Error"
                 print("Gemini API notice [\(code)]: \(message)")
+                if code == 429 {
+                    self.stateLock.lock()
+                    self.pendingAudioQueue.removeAll()
+                    self.rateLimitBackoffUntil = Date().addingTimeInterval(20.0)
+                    self.stateLock.unlock()
+                }
                 return
             }
 

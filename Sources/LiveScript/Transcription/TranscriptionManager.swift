@@ -240,8 +240,13 @@ public final class TranscriptionManager {
 
                 if let error = error {
                     let nsError = error as NSError
+                    if nsError.code == 1110 {
+                        // Benign silence notice ("No speech detected in this buffer").
+                        // Audio buffer stream remains open and actively listening.
+                        return
+                    }
                     print("Apple Speech notice [\(nsError.code)]: \(error.localizedDescription)")
-                    if nsError.code == 203 || nsError.code == 1700 || nsError.code == 1110 || nsError.domain == "kAFAssistantErrorDomain" {
+                    if nsError.code == 203 || (result?.isFinal ?? false) {
                         self.debounceRestartRecognition()
                     }
                 } else if result?.isFinal ?? false {
