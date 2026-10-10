@@ -471,11 +471,11 @@ public final class TranscriptionManager {
         // 1. Spoken input text displays immediately
         self.currentTranscript = trimmed
 
-        // Check if text already contains non-Latin scripts (Devanagari, Hanzi, Kana, Arabic, Cyrillic, etc.)
-        if let direct = IntelligentTranslationService.shared.detectScriptDirectly(for: trimmed) {
-            self.detectedLanguageCode = direct.code
-            self.detectedLanguageName = direct.name
-            adaptLocaleForDetectedLanguage(direct.code)
+        // Detect spoken language across Unicode scripts, foreign lexicon, and linguistic models
+        if let detected = IntelligentTranslationService.shared.detectSpokenLanguage(text: trimmed) {
+            self.detectedLanguageCode = detected.code
+            self.detectedLanguageName = detected.name
+            adaptLocaleForDetectedLanguage(detected.code)
         }
 
         // 2. Dynamic Streaming Translation & Automatic Language Recognition

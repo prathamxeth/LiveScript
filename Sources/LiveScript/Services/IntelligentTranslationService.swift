@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Intelligent Real-Time Streaming Translation Engine
 /// Features:
@@ -151,17 +152,163 @@ public final class IntelligentTranslationService: Sendable {
         return nativeResult
     }
 
+    public struct LexiconMatch: Sendable {
+        public let code: String
+        public let name: String
+    }
+
+    private static let foreignLexicon: [String: LexiconMatch] = [
+        // German numbers and common speech words
+        "neun": LexiconMatch(code: "de", name: "German"),
+        "acht": LexiconMatch(code: "de", name: "German"),
+        "sieben": LexiconMatch(code: "de", name: "German"),
+        "sechs": LexiconMatch(code: "de", name: "German"),
+        "fünf": LexiconMatch(code: "de", name: "German"),
+        "fuenf": LexiconMatch(code: "de", name: "German"),
+        "vier": LexiconMatch(code: "de", name: "German"),
+        "drei": LexiconMatch(code: "de", name: "German"),
+        "zwei": LexiconMatch(code: "de", name: "German"),
+        "eins": LexiconMatch(code: "de", name: "German"),
+        "zehn": LexiconMatch(code: "de", name: "German"),
+        "null": LexiconMatch(code: "de", name: "German"),
+        "elf": LexiconMatch(code: "de", name: "German"),
+        "zwölf": LexiconMatch(code: "de", name: "German"),
+        "zwoelf": LexiconMatch(code: "de", name: "German"),
+        "danke": LexiconMatch(code: "de", name: "German"),
+        "bitte": LexiconMatch(code: "de", name: "German"),
+        "hallo": LexiconMatch(code: "de", name: "German"),
+        "tschüss": LexiconMatch(code: "de", name: "German"),
+        "tschuess": LexiconMatch(code: "de", name: "German"),
+        "guten": LexiconMatch(code: "de", name: "German"),
+        "morgen": LexiconMatch(code: "de", name: "German"),
+        "abend": LexiconMatch(code: "de", name: "German"),
+        "nacht": LexiconMatch(code: "de", name: "German"),
+        "ja": LexiconMatch(code: "de", name: "German"),
+        "nein": LexiconMatch(code: "de", name: "German"),
+        "wie": LexiconMatch(code: "de", name: "German"),
+        "geht": LexiconMatch(code: "de", name: "German"),
+        "gehts": LexiconMatch(code: "de", name: "German"),
+        "alles": LexiconMatch(code: "de", name: "German"),
+        "klar": LexiconMatch(code: "de", name: "German"),
+        "wiedersehen": LexiconMatch(code: "de", name: "German"),
+
+        // French
+        "bonjour": LexiconMatch(code: "fr", name: "French"),
+        "merci": LexiconMatch(code: "fr", name: "French"),
+        "salut": LexiconMatch(code: "fr", name: "French"),
+        "oui": LexiconMatch(code: "fr", name: "French"),
+        "non": LexiconMatch(code: "fr", name: "French"),
+        "revoir": LexiconMatch(code: "fr", name: "French"),
+        "neuf": LexiconMatch(code: "fr", name: "French"),
+        "huit": LexiconMatch(code: "fr", name: "French"),
+        "sept": LexiconMatch(code: "fr", name: "French"),
+        "six": LexiconMatch(code: "fr", name: "French"),
+        "cinq": LexiconMatch(code: "fr", name: "French"),
+        "quatre": LexiconMatch(code: "fr", name: "French"),
+        "trois": LexiconMatch(code: "fr", name: "French"),
+        "deux": LexiconMatch(code: "fr", name: "French"),
+        "dix": LexiconMatch(code: "fr", name: "French"),
+
+        // Spanish
+        "hola": LexiconMatch(code: "es", name: "Spanish"),
+        "gracias": LexiconMatch(code: "es", name: "Spanish"),
+        "buenos": LexiconMatch(code: "es", name: "Spanish"),
+        "días": LexiconMatch(code: "es", name: "Spanish"),
+        "dias": LexiconMatch(code: "es", name: "Spanish"),
+        "tardes": LexiconMatch(code: "es", name: "Spanish"),
+        "noches": LexiconMatch(code: "es", name: "Spanish"),
+        "adiós": LexiconMatch(code: "es", name: "Spanish"),
+        "adios": LexiconMatch(code: "es", name: "Spanish"),
+        "uno": LexiconMatch(code: "es", name: "Spanish"),
+        "ocho": LexiconMatch(code: "es", name: "Spanish"),
+        "siete": LexiconMatch(code: "es", name: "Spanish"),
+        "nueve": LexiconMatch(code: "es", name: "Spanish"),
+        "diez": LexiconMatch(code: "es", name: "Spanish"),
+
+        // Italian
+        "ciao": LexiconMatch(code: "it", name: "Italian"),
+        "buongiorno": LexiconMatch(code: "it", name: "Italian"),
+        "buonasera": LexiconMatch(code: "it", name: "Italian"),
+        "arrivederci": LexiconMatch(code: "it", name: "Italian"),
+        "prego": LexiconMatch(code: "it", name: "Italian"),
+        "nove": LexiconMatch(code: "it", name: "Italian"),
+
+        // Romanized Hindi
+        "namaste": LexiconMatch(code: "hi", name: "Hindi"),
+        "namaskar": LexiconMatch(code: "hi", name: "Hindi"),
+        "shukriya": LexiconMatch(code: "hi", name: "Hindi"),
+        "dhanyavaad": LexiconMatch(code: "hi", name: "Hindi"),
+        "tum": LexiconMatch(code: "hi", name: "Hindi"),
+        "aap": LexiconMatch(code: "hi", name: "Hindi"),
+        "kya": LexiconMatch(code: "hi", name: "Hindi"),
+        "kaise": LexiconMatch(code: "hi", name: "Hindi"),
+        "kyun": LexiconMatch(code: "hi", name: "Hindi"),
+        "kahan": LexiconMatch(code: "hi", name: "Hindi"),
+        "kab": LexiconMatch(code: "hi", name: "Hindi"),
+        "nahi": LexiconMatch(code: "hi", name: "Hindi"),
+        "nahin": LexiconMatch(code: "hi", name: "Hindi"),
+        "theek": LexiconMatch(code: "hi", name: "Hindi"),
+        "achha": LexiconMatch(code: "hi", name: "Hindi"),
+        "rahe": LexiconMatch(code: "hi", name: "Hindi"),
+        "raha": LexiconMatch(code: "hi", name: "Hindi"),
+        "karo": LexiconMatch(code: "hi", name: "Hindi"),
+        "paanch": LexiconMatch(code: "hi", name: "Hindi"),
+        "saat": LexiconMatch(code: "hi", name: "Hindi"),
+        "aath": LexiconMatch(code: "hi", name: "Hindi"),
+        "nau": LexiconMatch(code: "hi", name: "Hindi")
+    ]
+
+    /// Identifies the spoken language of an utterance, prioritizing true foreign languages over English defaults
+    public func detectSpokenLanguage(text: String) -> (code: String, name: String)? {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty else { return nil }
+
+        // Tier 1: Non-Latin Unicode script (Hindi, Chinese, Japanese, Arabic, Russian, Korean)
+        if let direct = detectScriptDirectly(for: text) {
+            return direct
+        }
+
+        // Tier 2: Foreign vocabulary lexicon (detects German "neun", "danke", French "merci", etc.)
+        let words = clean.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        for word in words {
+            if let match = Self.foreignLexicon[word] {
+                return (match.code, match.name)
+            }
+        }
+
+        // Tier 3: Apple's on-device NLLanguageRecognizer with confidence filter
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        let hypotheses = recognizer.languageHypotheses(withMaximum: 3)
+        if let top = hypotheses.sorted(by: { $0.value > $1.value }).first {
+            let code = top.key.rawValue
+            let confidence = top.value
+            if confidence >= 0.40 && code != "und" && code != "en" {
+                let englishLocale = Locale(identifier: "en-US")
+                let name = englishLocale.localizedString(forLanguageCode: code) ?? code
+                return (code, name)
+            }
+        }
+
+        return nil
+    }
+
     /// Fast language detection & native script transliteration without full translation
     public func detectLanguageAndNativeScript(text: String) async -> (detectedCode: String?, detectedName: String?, nativeTranscript: String?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return (nil, nil, nil) }
 
-        if let direct = detectScriptDirectly(for: trimmed) {
-            return (direct.code, direct.name, trimmed)
+        if let direct = detectSpokenLanguage(text: trimmed) {
+            var native: String? = nil
+            native = await transliterateToNativeScript(text: trimmed, langCode: direct.code)
+            return (direct.code, direct.name, native ?? trimmed)
         }
 
         if let fastResult = try? await requestFastWebTranslation(text: trimmed, sourceCode: "auto", targetCode: "en") {
-            let detectedCode = fastResult.detectedSource
+            var detectedCode = fastResult.detectedSource
+            if let local = detectSpokenLanguage(text: trimmed) {
+                detectedCode = local.code
+            }
             var detectedName: String? = nil
             if let code = detectedCode {
                 let baseCode = code.components(separatedBy: "-").first?.lowercased() ?? code.lowercased()
@@ -204,18 +351,36 @@ public final class IntelligentTranslationService: Sendable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return TranslationResult(translatedText: "") }
 
+        // Local spoken language detection (prevents German "neun", Hindi "tum kya..." from defaulting to English)
+        let localMatch = detectSpokenLanguage(text: trimmed)
+        let resolvedSource = (sourceCode.lowercased() == "auto" || sourceCode.isEmpty) ? (localMatch?.code ?? "auto") : normalizeLanguageCode(sourceCode)
         let normalizedTarget = normalizeLanguageCode(targetCode)
-        let normalizedSource = (sourceCode.lowercased() == "auto" || sourceCode.isEmpty) ? "auto" : normalizeLanguageCode(sourceCode)
 
-        let cacheKey = "\(normalizedSource)->\(normalizedTarget)::\(trimmed.lowercased())"
+        let cacheKey = "\(resolvedSource)->\(normalizedTarget)::\(trimmed.lowercased())"
         if let cached = translationCache[cacheKey] {
             return cached
         }
 
         // Tier 1: High-Speed Web Translation (50-80ms, unmetered, fluent neural accuracy across any language pair)
-        if let webResult = try? await requestFastWebTranslation(text: trimmed, sourceCode: normalizedSource, targetCode: normalizedTarget) {
-            let clean = webResult.translation.trimmingCharacters(in: .whitespacesAndNewlines)
-            let detected = webResult.detectedSource
+        if let webResult = try? await requestFastWebTranslation(text: trimmed, sourceCode: resolvedSource, targetCode: normalizedTarget) {
+            var detected = webResult.detectedSource
+
+            // Override Google fallback "en" if local lexicon/recognizer confirms foreign language
+            if (detected == "en" || detected == nil), let local = localMatch {
+                detected = local.code
+            }
+
+            var clean = webResult.translation.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            // If web translation had used "auto" and mistakenly translated foreign speech as English, re-translate accurately with verified source code
+            if resolvedSource == "auto", let verified = detected, verified != "en", verified != normalizedTarget {
+                if let refined = try? await requestFastWebTranslation(text: trimmed, sourceCode: verified, targetCode: normalizedTarget) {
+                    let refinedClean = refined.translation.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !refinedClean.isEmpty {
+                        clean = refinedClean
+                    }
+                }
+            }
 
             var nativeTranscript: String? = nil
             if let detected = detected {
