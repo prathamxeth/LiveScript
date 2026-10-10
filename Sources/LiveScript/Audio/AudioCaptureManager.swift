@@ -99,6 +99,7 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
     public var onPCMBuffer: (@Sendable (AVAudioPCMBuffer) -> Void)?
     public var onSampleBuffer: (@Sendable (CMSampleBuffer) -> Void)?
     public var onAudioLevelUpdate: (@Sendable (Float) -> Void)?
+    public var onSourceChanged: (@Sendable (AudioInputSource) -> Void)?
     public var onError: (@Sendable (String) -> Void)?
 
     public override init() {
@@ -145,6 +146,8 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         case .systemAudio:
             startSystemAudioCapture(targetApp: targetApp)
         }
+
+        onSourceChanged?(source)
     }
 
     // MARK: - Native Microphone Ingestion (AVAudioEngine)
@@ -193,7 +196,8 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         Task {
             do {
                 let content = try await SCShareableContent.current
-                guard let display = content.displays.first else {
+                let mainDisplayID = CGMainDisplayID()
+                guard let display = content.displays.first(where: { $0.displayID == mainDisplayID }) ?? content.displays.first else {
                     print("[LiveScript Audio] No active display available for ScreenCaptureKit")
                     return
                 }
@@ -203,7 +207,8 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
                    let scApp = content.applications.first(where: { $0.processID == targetApp.processID }) {
                     filter = SCContentFilter(display: display, including: [scApp], exceptingWindows: [])
                 } else {
-                    let ownApps = content.applications.filter { $0.bundleIdentifier == (Bundle.main.bundleIdentifier ?? "") }
+                    let ownBundleID = Bundle.main.bundleIdentifier ?? "com.antigravity.LiveScript"
+                    let ownApps = content.applications.filter { $0.bundleIdentifier == ownBundleID }
                     filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
                 }
 
@@ -214,15 +219,17 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
                 config.channelCount = 2
                 config.width = 128
                 config.height = 128
-                config.minimumFrameInterval = CMTime(value: 1, timescale: 10)
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 15)
 
                 let stream = SCStream(filter: filter, configuration: config, delegate: self)
+                // Register both audio and screen output to guarantee continuous capture clock on macOS Sonoma & Sequoia
                 try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: scOutputQueue)
+                try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: scOutputQueue)
                 try await stream.startCapture()
 
                 self.scStream = stream
                 self.isCapturing = true
-                print("[LiveScript Audio] ScreenCaptureKit system audio capture active")
+                print("[LiveScript Audio] ScreenCaptureKit system audio capture active (dual output pumped)")
             } catch {
                 print("[LiveScript Audio] ScreenCaptureKit startCapture error: \(error.localizedDescription)")
                 self.scStream = nil
@@ -266,7 +273,7 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         let now = CACurrentMediaTime()
         lastMicBufferTime = now
         let micRMS = calculateRMS(channelData: micChannel, frameLength: micFrames)
-        if micRMS > 0.025 {
+        if micRMS > 0.020 {
             lastMicSpeechTimestamp = now
         }
 
@@ -316,28 +323,37 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
     }
 
     private func processSystemAudioBuffer(_ sampleBuffer: CMSampleBuffer) {
-        guard let pcmBuffer = Self.sampleBufferToPCMBuffer(sampleBuffer) else { return }
-        guard let canonicalSys = convertToCanonical(pcmBuffer, converter: &sysConverter) else { return }
+        guard let canonicalSys = Self.sampleBufferToCanonicalPCMBuffer(sampleBuffer) else { return }
         guard let sysChannel = canonicalSys.floatChannelData?[0] else { return }
         let sysFrames = Int(canonicalSys.frameLength)
         guard sysFrames > 0 else { return }
 
         let sysRMS = calculateRMS(channelData: sysChannel, frameLength: sysFrames)
         let now = CACurrentMediaTime()
-        if sysRMS > 0.012 {
+        if sysRMS > 0.008 {
             lastSystemAudioTimestamp = now
         }
 
         mixerLock.lock()
         let micIsActive = (now - lastMicBufferTime < 0.20)
+        let micIsSpeaking = (now - lastMicSpeechTimestamp < 0.35)
 
-        if activeSource == .systemAudio || !micIsActive {
-            // Direct delivery when in systemAudio mode or when microphone engine is not ticking
+        if activeSource == .systemAudio {
+            mixerLock.unlock()
+            emitAudioLevel(sysRMS)
+            onPCMBuffer?(canonicalSys)
+            return
+        }
+
+        // Combined / Adaptive Mode (BOTH):
+        if !micIsActive || !micIsSpeaking {
+            // When user on mic is quiet or muted (e.g. during a WhatsApp/Zoom/Teams/Discord call),
+            // deliver caller's spoken audio directly with zero latency so real-time translation is instantaneous!
             mixerLock.unlock()
             emitAudioLevel(sysRMS)
             onPCMBuffer?(canonicalSys)
         } else {
-            // In combined / adaptive mode: buffer into ring buffer for synchronized mixing with microphone frames
+            // Both user and caller are speaking simultaneously: queue system frames for real-time mixing
             for i in 0..<sysFrames {
                 sysAudioRingBuffer.append(sysChannel[i])
             }
@@ -346,8 +362,57 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
             }
             mixerLock.unlock()
         }
+    }
 
-        onSampleBuffer?(sampleBuffer)
+    // MARK: - Direct ScreenCaptureKit to Canonical PCM Conversion
+    public static func sampleBufferToCanonicalPCMBuffer(_ sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
+        guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
+              var asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)?.pointee,
+              let avFormat = AVAudioFormat(streamDescription: &asbd) else {
+            return nil
+        }
+
+        let numSamples = CMSampleBufferGetNumSamples(sampleBuffer)
+        guard numSamples > 0 else { return nil }
+
+        guard let tempPCM = AVAudioPCMBuffer(pcmFormat: avFormat, frameCapacity: AVAudioFrameCount(numSamples)) else {
+            return nil
+        }
+        tempPCM.frameLength = AVAudioFrameCount(numSamples)
+
+        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
+            sampleBuffer,
+            at: 0,
+            frameCount: Int32(numSamples),
+            into: tempPCM.mutableAudioBufferList
+        )
+        guard status == noErr else { return nil }
+
+        guard let canonical = AVAudioPCMBuffer(pcmFormat: canonicalFormat, frameCapacity: AVAudioFrameCount(numSamples)) else {
+            return nil
+        }
+        canonical.frameLength = AVAudioFrameCount(numSamples)
+
+        guard let out = canonical.floatChannelData?[0] else { return nil }
+
+        if avFormat.channelCount >= 2,
+           let inL = tempPCM.floatChannelData?[0],
+           let inR = tempPCM.floatChannelData?[1] {
+            // Stereo downmixing to mono
+            for i in 0..<Int(numSamples) {
+                out[i] = (inL[i] + inR[i]) * 0.5
+            }
+        } else if let in0 = tempPCM.floatChannelData?[0] {
+            out.initialize(from: in0, count: Int(numSamples))
+        } else {
+            return nil
+        }
+
+        return canonical
+    }
+
+    public static func sampleBufferToPCMBuffer(_ sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
+        return sampleBufferToCanonicalPCMBuffer(sampleBuffer)
     }
 
     // MARK: - Format Conversion Helper
@@ -388,32 +453,6 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         return outBuffer
     }
 
-    /// Converts CoreMedia CMSampleBuffer to native AVAudioPCMBuffer
-    public static func sampleBufferToPCMBuffer(_ sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
-        guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
-              var asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)?.pointee,
-              let avFormat = AVAudioFormat(streamDescription: &asbd) else {
-            return nil
-        }
-
-        let numSamples = CMSampleBufferGetNumSamples(sampleBuffer)
-        guard numSamples > 0 else { return nil }
-
-        guard let pcmBuffer = AVAudioPCMBuffer(pcmFormat: avFormat, frameCapacity: AVAudioFrameCount(numSamples)) else {
-            return nil
-        }
-        pcmBuffer.frameLength = AVAudioFrameCount(numSamples)
-
-        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
-            sampleBuffer,
-            at: 0,
-            frameCount: Int32(numSamples),
-            into: pcmBuffer.mutableAudioBufferList
-        )
-        guard status == noErr else { return nil }
-        return pcmBuffer
-    }
-
     // MARK: - RMS Amplitude & Level Helpers
     private func calculateRMS(channelData: UnsafePointer<Float>, frameLength: Int) -> Float {
         guard frameLength > 0 else { return 0 }
@@ -447,6 +486,7 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
 // MARK: - SCStreamDelegate & SCStreamOutput
 extension AudioCaptureManager: SCStreamDelegate, SCStreamOutput {
     public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        if type == .screen { return } // Discard video frames; screen output ensures active display clock
         guard type == .audio, sampleBuffer.isValid else { return }
         processSystemAudioBuffer(sampleBuffer)
     }

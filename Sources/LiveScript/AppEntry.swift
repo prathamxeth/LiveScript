@@ -43,17 +43,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let tm = self.transcriptionManager!
 
-        // 1. Hook microphone PCM buffer directly to speech engine (zero MainActor queuing overhead)
+        // 1. Hook unified canonical PCM buffer directly to speech engine (zero MainActor queuing overhead)
         self.audioCaptureManager.onPCMBuffer = { buffer in
             tm.appendPCMBuffer(buffer)
         }
 
-        // 2. Hook system audio CMSampleBuffer directly to speech engine
-        self.audioCaptureManager.onSampleBuffer = { sampleBuffer in
-            tm.appendSampleBuffer(sampleBuffer)
+        // 2. Handle audio input source switching (MIC / SYSTEM / BOTH)
+        self.audioCaptureManager.onSourceChanged = { [weak self] source in
+            Task { @MainActor in
+                self?.transcriptionManager.handleSourceChanged(source)
+            }
         }
-
-
 
         // 3. Hook live audio amplitude to visualizer
         self.audioCaptureManager.onAudioLevelUpdate = { [weak self] level in

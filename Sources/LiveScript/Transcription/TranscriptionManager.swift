@@ -209,12 +209,18 @@ public final class TranscriptionManager {
             return
         }
 
+        requestLock.lock()
+        let oldReq = self.recognitionRequest
+        self.recognitionRequest = nil
+        requestLock.unlock()
+        oldReq?.endAudio()
+
+        self.recognitionTask?.cancel()
+        self.recognitionTask = nil
+
         let request = SFSpeechAudioBufferRecognitionRequest()
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        } else {
-            request.requiresOnDeviceRecognition = false
-        }
+        // Allow flexible on-device or fast Apple server speech decoding so translation never breaks on unsupported on-device packages
+        request.requiresOnDeviceRecognition = false
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.taskHint = .dictation
@@ -239,13 +245,14 @@ public final class TranscriptionManager {
                         self.debounceRestartRecognition()
                     }
                 } else if result?.isFinal ?? false {
-                    self.debounceRestartRecognition()
+                    // Speech utterance finalized! Immediately restart continuous session so subsequent caller speech is captured with zero delay!
+                    self.restartRecognitionImmediately()
                 }
             }
         }
     }
 
-    /// Appends incoming microphone AVAudioPCMBuffer directly to speech recognition request on audio thread
+    /// Appends incoming canonical 48kHz mono PCM audio buffer directly to speech recognition request on audio thread
     nonisolated public func appendPCMBuffer(_ buffer: AVAudioPCMBuffer) {
         if LiveScriptSpeechPlayer.isMutedForPlayback {
             return
@@ -259,16 +266,14 @@ public final class TranscriptionManager {
         req?.append(buffer)
     }
 
-    /// Ingests incoming ScreenCaptureKit CMSampleBuffer safely converted to PCM
+    /// Ingests incoming ScreenCaptureKit CMSampleBuffer safely converted to canonical PCM
     nonisolated public func appendSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
         if LiveScriptSpeechPlayer.isMutedForPlayback {
             return
         }
 
-        if let pcm = AudioCaptureManager.sampleBufferToPCMBuffer(sampleBuffer) {
-            geminiService.appendPCMBuffer(pcm)
-        } else {
-            geminiService.appendSampleBuffer(sampleBuffer)
+        if let pcm = AudioCaptureManager.sampleBufferToCanonicalPCMBuffer(sampleBuffer) {
+            appendPCMBuffer(pcm)
         }
     }
 
@@ -634,6 +639,23 @@ public final class TranscriptionManager {
 
             self.setupRecognitionSession()
             self.isRestartingRecognition = false
+        }
+    }
+
+    /// Immediately resets speech recognition session for continuous sentence capture with zero delay
+    public func restartRecognitionImmediately() {
+        guard isRunning else { return }
+        Task { @MainActor [weak self] in
+            guard let self = self, self.isRunning else { return }
+            self.setupRecognitionSession()
+        }
+    }
+
+    /// Handles changes in audio input source (MIC / SYSTEM / BOTH)
+    public func handleSourceChanged(_ source: AudioInputSource) {
+        print("[LiveScript] Audio source switched to \(source.rawValue), refreshing speech pipeline")
+        if isRunning {
+            restartRecognitionImmediately()
         }
     }
 
