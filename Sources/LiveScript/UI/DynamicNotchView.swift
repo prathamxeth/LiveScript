@@ -20,7 +20,6 @@ public struct DynamicNotchView: View {
     // Interactive states
     @State private var isHovered: Bool = false
     @State private var showLanguagePicker: Bool = false
-    @State private var showInputLanguagePicker: Bool = false
     @State private var pulsePhase: Bool = false
     @State private var hoverCollapseTask: Task<Void, Never>? = nil
 
@@ -50,7 +49,7 @@ public struct DynamicNotchView: View {
 
     /// Determines if the HUD is expanded
     private var isExpanded: Bool {
-        isOnboardingActive || isHovered || showLanguagePicker || showInputLanguagePicker || !transcriptionManager.currentTranscript.isEmpty || transcriptionManager.isSpeaking
+        isOnboardingActive || isHovered || showLanguagePicker || !transcriptionManager.currentTranscript.isEmpty || transcriptionManager.isSpeaking
     }
 
     private var targetWidth: CGFloat {
@@ -65,6 +64,17 @@ public struct DynamicNotchView: View {
 
     private var collapsedHeight: CGFloat {
         hasHardwareNotch ? max(physicalNotchHeight + 6, 38) : 38
+    }
+
+    /// Explicit top padding ensuring content is rendered completely BELOW the hardware Mac camera cutout
+    private var contentTopPadding: CGFloat {
+        if isOnboardingActive {
+            return hasHardwareNotch ? max(physicalNotchHeight, 34) + 12 : 24
+        } else if isExpanded {
+            return hasHardwareNotch ? max(physicalNotchHeight, 34) + 8 : 10
+        } else {
+            return 4
+        }
     }
 
     public var body: some View {
@@ -92,7 +102,7 @@ public struct DynamicNotchView: View {
                     }
                 }
                 .padding(.horizontal, isExpanded ? 18 : 12)
-                .padding(.top, isOnboardingActive ? (hasHardwareNotch ? max(physicalNotchHeight, 34) + 12 : 24) : 4)
+                .padding(.top, contentTopPadding)
                 .padding(.bottom, isExpanded ? (isOnboardingActive ? 16 : 12) : 4)
                 .frame(width: targetWidth)
                 .frame(minHeight: isExpanded ? (isOnboardingActive ? 180 : nil) : collapsedHeight)
@@ -275,8 +285,22 @@ public struct DynamicNotchView: View {
 
     // MARK: - Focused Translation View (Expanded State: Video Frame 3 & 4)
     private var focusedTranslationView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Camera Voice Command Marquee centered directly below Mac camera notch
+        VStack(alignment: .leading, spacing: 8) {
+            // 1. Sleek Controls Bar: Audio Sources (MIC, SYS, BOTH) on Top Left & Target Dropdown Box on Top Right
+            HStack(spacing: 8) {
+                audioSourceToggleBar
+
+                Spacer()
+
+                targetLanguageSelectionPill
+            }
+            .padding(.bottom, 2)
+
+            if showLanguagePicker {
+                quickLanguageDropdownView
+            }
+
+            // 2. Camera Voice Command Marquee displayed directly below Mac camera (prominently visible)
             HStack {
                 Spacer()
                 CameraVoiceCommandMarqueeView(
@@ -285,28 +309,9 @@ public struct DynamicNotchView: View {
                 )
                 Spacer()
             }
-            .padding(.top, hasHardwareNotch ? 4 : 0)
-            .padding(.bottom, 1)
+            .padding(.vertical, 2)
 
-            // 1. Sleek Controls Bar: Audio Sources (MIC, SYS, BOTH) & Language Selector Pill
-            HStack(spacing: 8) {
-                audioSourceToggleBar
-
-                Spacer()
-
-                languageSelectionPillBar
-            }
-            .padding(.bottom, 2)
-
-            if showInputLanguagePicker {
-                quickInputLanguageDropdownView
-            }
-
-            if showLanguagePicker {
-                quickLanguageDropdownView
-            }
-
-            // 2. Input Section: Language Label & High-Contrast Bold Text
+            // 3. Input Section: Language Label & High-Contrast Bold Text
             VStack(alignment: .leading, spacing: 4) {
                 Text(detectedOrInputLanguageName)
                     .font(.system(size: 12.5, weight: .semibold))
@@ -431,61 +436,28 @@ public struct DynamicNotchView: View {
         }
     }
 
-    // MARK: - Dual Language Selector (Input Spoken Language ➔ Output Target Language)
-    private var languageSelectionPillBar: some View {
-        HStack(spacing: 4) {
-            // 1. Input Spoken Language Pill
-            Button {
-                withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
-                    showInputLanguagePicker.toggle()
-                    if showInputLanguagePicker { showLanguagePicker = false }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(currentInputLanguageFlag)
-                        .font(.system(size: 11))
-                    Text(detectedOrInputLanguageName)
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundStyle(primaryInputTextColor)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(secondaryInputTextColor)
-                        .rotationEffect(.degrees(showInputLanguagePicker ? 180 : 0))
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4.5)
-                .background(pillBackground)
-                .clipShape(Capsule())
+    // MARK: - Target Translation Language Dropdown Pill (Top Right)
+    private var targetLanguageSelectionPill: some View {
+        Button {
+            withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
+                showLanguagePicker.toggle()
             }
-            .buttonStyle(.plain)
-
-            Image(systemName: "arrow.right")
-                .font(.system(size: 7.5, weight: .bold))
-                .foregroundStyle(secondaryInputTextColor.opacity(0.50))
-
-            // 2. Output Target Translation Pill
-            Button {
-                withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
-                    showLanguagePicker.toggle()
-                    if showLanguagePicker { showInputLanguagePicker = false }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(settings.isTranslating ? "\(currentTargetLanguageFlag) \(currentTargetLanguageDisplayName)" : "Original")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundStyle(primaryTranslatedTextColor)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(secondaryTranslatedTextColor)
-                        .rotationEffect(.degrees(showLanguagePicker ? 180 : 0))
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4.5)
-                .background(pillBackground)
-                .clipShape(Capsule())
+        } label: {
+            HStack(spacing: 4) {
+                Text(settings.isTranslating ? "\(currentTargetLanguageFlag) \(currentTargetLanguageDisplayName)" : "Original")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(primaryTranslatedTextColor)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(secondaryTranslatedTextColor)
+                    .rotationEffect(.degrees(showLanguagePicker ? 180 : 0))
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4.5)
+            .background(pillBackground)
+            .clipShape(Capsule())
         }
+        .buttonStyle(.plain)
     }
 
     private var detectedOrInputLanguageName: String {
@@ -614,44 +586,6 @@ public struct DynamicNotchView: View {
         LangOption(code: "ru", flag: "🇷🇺", name: "Russian"),
         LangOption(code: "ar", flag: "🇸🇦", name: "Arabic")
     ]
-
-    // MARK: - Quick Input Language Dropdown
-    private var quickInputLanguageDropdownView: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(Self.availableInputLanguages, id: \.code) { lang in
-                    let isSelected: Bool = (settings.selectedLanguageCode == lang.code)
-
-                    Button {
-                        settings.selectedLanguageCode = lang.code
-                        if lang.code == "auto" {
-                            transcriptionManager.updateLocale(Locale.current)
-                        } else {
-                            transcriptionManager.updateLocale(Locale(identifier: lang.code))
-                        }
-                        withAnimation(LiveScriptTheme.AnimationSprings.snappy) {
-                            showInputLanguagePicker = false
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(lang.flag)
-                                .font(.system(size: 12))
-                            Text(lang.name)
-                                .font(.system(size: 11.5, weight: isSelected ? .bold : .medium, design: .rounded))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4.5)
-                        .background(isSelected ? (isDarkMode ? Color.white.opacity(0.25) : Color.black.opacity(0.18)) : pillBackground)
-                        .foregroundStyle(primaryInputTextColor)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.vertical, 3)
-        }
-        .frame(height: 35)
-    }
 
     // MARK: - Quick Target Language Dropdown (Greys out & disables same input language)
     private var quickLanguageDropdownView: some View {
