@@ -221,6 +221,10 @@ public final class TranscriptionManager {
 
     /// Appends incoming microphone AVAudioPCMBuffer directly to speech recognition request on audio thread
     nonisolated public func appendPCMBuffer(_ buffer: AVAudioPCMBuffer) {
+        if LiveScriptSpeechPlayer.isMutedForPlayback {
+            return
+        }
+
         geminiService.appendPCMBuffer(buffer)
 
         requestLock.lock()
@@ -231,6 +235,10 @@ public final class TranscriptionManager {
 
     /// Appends incoming ScreenCaptureKit CMSampleBuffer directly to speech recognition request
     nonisolated public func appendSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
+        if LiveScriptSpeechPlayer.isMutedForPlayback {
+            return
+        }
+
         geminiService.appendSampleBuffer(sampleBuffer)
 
         requestLock.lock()

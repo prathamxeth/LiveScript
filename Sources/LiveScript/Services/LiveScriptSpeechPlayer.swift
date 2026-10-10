@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 public final class LiveScriptSpeechPlayer: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     public static let shared = LiveScriptSpeechPlayer()
+    public static nonisolated(unsafe) var isMutedForPlayback: Bool = false
 
     private let synthesizer = AVSpeechSynthesizer()
     @Published public var isSpeaking: Bool = false
@@ -30,6 +31,8 @@ public final class LiveScriptSpeechPlayer: NSObject, ObservableObject, AVSpeechS
             synthesizer.stopSpeaking(at: .immediate)
         }
 
+        LiveScriptSpeechPlayer.isMutedForPlayback = true
+
         let utterance = AVSpeechUtterance(string: text)
         if let code = languageCode, !code.isEmpty {
             utterance.voice = AVSpeechSynthesisVoice(language: code)
@@ -47,11 +50,13 @@ public final class LiveScriptSpeechPlayer: NSObject, ObservableObject, AVSpeechS
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
+        LiveScriptSpeechPlayer.isMutedForPlayback = false
         isSpeaking = false
         currentSpeakingText = ""
     }
 
     nonisolated public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        LiveScriptSpeechPlayer.isMutedForPlayback = false
         Task { @MainActor in
             self.isSpeaking = false
             self.currentSpeakingText = ""
@@ -59,6 +64,7 @@ public final class LiveScriptSpeechPlayer: NSObject, ObservableObject, AVSpeechS
     }
 
     nonisolated public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        LiveScriptSpeechPlayer.isMutedForPlayback = false
         Task { @MainActor in
             self.isSpeaking = false
             self.currentSpeakingText = ""

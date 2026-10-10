@@ -91,10 +91,10 @@ public struct DynamicNotchView: View {
                     }
                 }
                 .padding(.horizontal, isExpanded ? 18 : 12)
-                .padding(.top, 4)
-                .padding(.bottom, isExpanded ? 12 : 4)
+                .padding(.top, isOnboardingActive ? (hasHardwareNotch ? max(physicalNotchHeight, 34) + 12 : 24) : 4)
+                .padding(.bottom, isExpanded ? (isOnboardingActive ? 16 : 12) : 4)
                 .frame(width: targetWidth)
-                .frame(minHeight: isExpanded ? nil : collapsedHeight)
+                .frame(minHeight: isExpanded ? (isOnboardingActive ? 180 : nil) : collapsedHeight)
                 .background(notchBackground)
                 .background(
                     GeometryReader { geo in
