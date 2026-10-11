@@ -389,12 +389,19 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         }
 
         // Combined / Adaptive Mode: Synchronized mixing with System Audio (video calls & music)
+        let isMicSpeaking = (now - lastMicSpeechTimestamp < 0.40)
+        let isSystemAudioActive = (now - lastSystemAudioTimestamp < 0.60)
+
+        // If user is silent and system audio is active, DO NOT emit silent mic hiss
+        // because system audio was already dispatched directly with 0ms latency!
+        if !isMicSpeaking && isSystemAudioActive {
+            return
+        }
+
         mixerLock.lock()
         let availableSys = sysAudioRingBuffer.count
-        let isSystemActive = (availableSys > 0) || (now - lastSystemAudioTimestamp < 0.30)
-        let isMicSpeaking = (now - lastMicSpeechTimestamp < 0.40)
 
-        if availableSys > 0 {
+        if availableSys > 0 && isMicSpeaking {
             let framesToMix = min(micFrames, availableSys)
             guard let mixedBuffer = AVAudioPCMBuffer(pcmFormat: Self.canonicalFormat, frameCapacity: AVAudioFrameCount(micFrames)),
                   let mixChannel = mixedBuffer.floatChannelData?[0] else {
@@ -405,23 +412,20 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
             }
             mixedBuffer.frameLength = AVAudioFrameCount(micFrames)
 
-            // When user on mic is quiet, suppress ambient room hiss (0.05 gain) so the call / song is 100% clean
-            let micGain: Float = isMicSpeaking ? 1.0 : 0.05
             var sysGain: Float = 1.0
             if sysRMSLevel < 0.08 && sysRMSLevel > 0.002 {
                 sysGain = min(2.0, 0.08 / max(sysRMSLevel, 0.01))
             }
 
             for i in 0..<framesToMix {
-                let micSample = micChannel[i] * micGain
+                let micSample = micChannel[i]
                 let sysSample = sysAudioRingBuffer[i] * sysGain
-                let mixed = micSample + sysSample
-                mixChannel[i] = max(-1.0, min(1.0, mixed))
+                mixChannel[i] = max(-1.0, min(1.0, micSample + sysSample))
             }
             sysAudioRingBuffer.removeFirst(framesToMix)
 
             for i in framesToMix..<micFrames {
-                mixChannel[i] = micChannel[i] * micGain
+                mixChannel[i] = micChannel[i]
             }
             mixerLock.unlock()
 
@@ -430,11 +434,6 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
             onPCMBuffer?(mixedBuffer)
         } else {
             mixerLock.unlock()
-            // If system audio was active very recently but ring buffer is empty for a few ms,
-            // don't send room noise alone if user is silent to avoid chopping words
-            if isSystemActive && !isMicSpeaking {
-                return
-            }
             emitAudioLevel(micRMS)
             onPCMBuffer?(canonicalMic)
         }
@@ -459,23 +458,27 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
             sysRMSLevel = sysRMS
         }
 
-        let micIsActive = (now - lastMicBufferTime < 0.25)
+        let isMicSpeaking = (now - lastMicSpeechTimestamp < 0.40)
 
-        if activeSource == .systemAudio || !micIsActive {
-            // Standalone system audio mode OR fallback if mic engine is inactive
+        if activeSource == .systemAudio || !isMicSpeaking {
+            // Instant 0ms dispatch: When user is not speaking into the mic, stream system audio
+            // directly to speech engine with zero ring-buffering lag or chopping.
             emitAudioLevel(sysRMS)
+            mixerLock.lock()
+            sysAudioRingBuffer.removeAll(keepingCapacity: true)
+            mixerLock.unlock()
             onPCMBuffer?(canonicalSys)
             return
         }
 
-        // In combined mode: queue into ring buffer for synchronized mixing with microphone frames
+        // When user is speaking simultaneously: queue into ring buffer for synchronized mixing
         mixerLock.lock()
         for i in 0..<sysFrames {
             sysAudioRingBuffer.append(sysChannel[i])
         }
-        // Limit to max ~250ms (12,000 samples at 48kHz) to eliminate any lag accumulation
-        if sysAudioRingBuffer.count > 12000 {
-            sysAudioRingBuffer.removeFirst(sysAudioRingBuffer.count - 12000)
+        // Limit to max ~60ms (2880 samples at 48kHz) to eliminate any lag accumulation
+        if sysAudioRingBuffer.count > 2880 {
+            sysAudioRingBuffer.removeFirst(sysAudioRingBuffer.count - 2880)
         }
         mixerLock.unlock()
     }

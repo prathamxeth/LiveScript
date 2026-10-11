@@ -44,42 +44,28 @@ public struct FluidTypingTextView: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
-            .animation(LiveScriptTheme.AnimationSprings.snappy, value: displayedCount)
-            .animation(LiveScriptTheme.AnimationSprings.snappy, value: isSpeaking)
             .onAppear {
-                handleTextUpdate(newText: text, oldText: "")
+                displayedCount = text.trimmingCharacters(in: .whitespacesAndNewlines).count
             }
-            .onChange(of: text) { oldVal, newVal in
-                handleTextUpdate(newText: newVal, oldText: oldVal)
+            .onChange(of: text) { _, newVal in
+                displayedCount = newVal.trimmingCharacters(in: .whitespacesAndNewlines).count
             }
-            .onChange(of: isSpeaking) { _, speaking in
-                if speaking {
-                    typingTask?.cancel()
-                    let cleanLen = text.trimmingCharacters(in: .whitespacesAndNewlines).count
-                    displayedCount = cleanLen
-                    isTyping = false
-                }
-            }
-            .onDisappear {
-                typingTask?.cancel()
+            .onChange(of: isSpeaking) { _, _ in
+                displayedCount = text.trimmingCharacters(in: .whitespacesAndNewlines).count
             }
     }
 
     private var isCurrentWordActive: Bool {
-        isSpeaking || isTyping
+        isSpeaking || !text.isEmpty
     }
 
     private var formattedAttributedString: AttributedString {
         let cleanText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanText.isEmpty, displayedCount > 0 else {
+        guard !cleanText.isEmpty else {
             return AttributedString("")
         }
 
-        let safeCount = min(displayedCount, cleanText.count)
-        let visibleString = String(cleanText.prefix(safeCount))
-        guard !visibleString.isEmpty else { return AttributedString("") }
-
-        var attr = AttributedString(visibleString)
+        var attr = AttributedString(cleanText)
         let baseFont: Font = isItalic ?
             LiveScriptTheme.Typography.translatedFont(size: baseFontSize, weight: .semibold, isItalic: true) :
             LiveScriptTheme.Typography.inputFont(size: baseFontSize, weight: .bold)
@@ -87,13 +73,13 @@ public struct FluidTypingTextView: View {
         attr.font = baseFont
         attr.foregroundColor = primaryColor.opacity(0.88)
 
-        // Enlarge current word if actively speaking or fluidly typing
+        // Enlarge current word if actively speaking or has live text
         if isCurrentWordActive {
             let tokenizer = NLTokenizer(unit: .word)
-            tokenizer.string = visibleString
+            tokenizer.string = cleanText
             var lastTokenRange: Range<String.Index>?
 
-            tokenizer.enumerateTokens(in: visibleString.startIndex..<visibleString.endIndex) { range, _ in
+            tokenizer.enumerateTokens(in: cleanText.startIndex..<cleanText.endIndex) { range, _ in
                 lastTokenRange = range
                 return true
             }
@@ -110,64 +96,5 @@ public struct FluidTypingTextView: View {
         }
 
         return attr
-    }
-
-    private func handleTextUpdate(newText: String, oldText: String) {
-        typingTask?.cancel()
-
-        let trimmedNew = newText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let targetLength = trimmedNew.count
-
-        guard targetLength > 0 else {
-            displayedCount = 0
-            isTyping = false
-            return
-        }
-
-        // Live spoken speech streams word-by-word directly from recognition engine.
-        // Render immediately with 0ms lag so words keep up perfectly with the voice.
-        if isSpeaking {
-            displayedCount = targetLength
-            isTyping = false
-            return
-        }
-
-        // Check if newText continues the currently displayed prefix
-        let currentPrefix = String(trimmedNew.prefix(displayedCount))
-        if !oldText.isEmpty && !trimmedNew.hasPrefix(currentPrefix) {
-            // Context jump / new sentence: start fresh
-            displayedCount = min(1, targetLength)
-        }
-
-        if displayedCount >= targetLength {
-            isTyping = false
-            return
-        }
-
-        isTyping = true
-        typingTask = Task { @MainActor in
-            while displayedCount < targetLength {
-                guard !Task.isCancelled else { return }
-
-                let remaining = targetLength - displayedCount
-                let step: Int
-                let sleepNanos: UInt64
-
-                if remaining > 30 {
-                    step = 4
-                    sleepNanos = 8_000_000 // 8ms fast catch-up
-                } else if remaining > 15 {
-                    step = 3
-                    sleepNanos = 10_000_000 // 10ms
-                } else {
-                    step = 2
-                    sleepNanos = 12_000_000 // 12ms fluid typewriter
-                }
-
-                displayedCount = min(targetLength, displayedCount + step)
-                try? await Task.sleep(nanoseconds: sleepNanos)
-            }
-            isTyping = false
-        }
     }
 }

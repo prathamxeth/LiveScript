@@ -198,7 +198,7 @@ public final class TranscriptionManager {
     }
 
     /// Initializes an Apple Speech recognition session configured for ultra-low latency streaming across all languages
-    private func setupRecognitionSession() {
+    private func setupRecognitionSession(forceCloud: Bool = false) {
         guard let recognizer = speechRecognizer else {
             self.statusMessage = "Speech recognizer not supported for \(currentLocale.identifier)"
             return
@@ -219,8 +219,12 @@ public final class TranscriptionManager {
         self.recognitionTask = nil
 
         let request = SFSpeechAudioBufferRecognitionRequest()
-        // Allow flexible on-device or fast Apple server speech decoding so translation never breaks on unsupported on-device packages
-        request.requiresOnDeviceRecognition = false
+        // Prioritize on-device Apple Neural Engine recognition for instantaneous 0-2ms latency
+        if !forceCloud && recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        } else {
+            request.requiresOnDeviceRecognition = false
+        }
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.taskHint = .unspecified
@@ -246,6 +250,11 @@ public final class TranscriptionManager {
                         return
                     }
                     print("Apple Speech notice [\(nsError.code)]: \(error.localizedDescription)")
+                    if request.requiresOnDeviceRecognition && (nsError.code == 1700 || nsError.code == 201) {
+                        print("[LiveScript] On-device speech unavailable for \(self.currentLocale.identifier), switching to cloud fallback")
+                        self.setupRecognitionSession(forceCloud: true)
+                        return
+                    }
                     if nsError.code == 203 || (result?.isFinal ?? false) {
                         self.debounceRestartRecognition()
                     }
