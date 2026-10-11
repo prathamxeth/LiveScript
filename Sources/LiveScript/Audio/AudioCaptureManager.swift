@@ -78,6 +78,7 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
 
     @ObservationIgnored private var lastMicSpeechTimestamp: Double = 0
     @ObservationIgnored private var lastSystemAudioTimestamp: Double = 0
+    @ObservationIgnored private var sysRMSLevel: Float = 0.0
     @ObservationIgnored private var lastLevelEmittedTime: Double = 0
     @ObservationIgnored private var isReconnectingSCStream = false
 
@@ -377,7 +378,7 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         let now = CACurrentMediaTime()
         lastMicBufferTime = now
         let micRMS = calculateRMS(channelData: micChannel, frameLength: micFrames)
-        if micRMS > 0.012 {
+        if micRMS > 0.015 {
             lastMicSpeechTimestamp = now
         }
 
@@ -387,12 +388,14 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
             return
         }
 
-        // Combined / Adaptive Mode: Mix with queued System Audio frames if both are speaking
+        // Combined / Adaptive Mode: Synchronized mixing with System Audio (video calls & music)
         mixerLock.lock()
         let availableSys = sysAudioRingBuffer.count
-        let framesToMix = min(micFrames, availableSys)
+        let isSystemActive = (availableSys > 0) || (now - lastSystemAudioTimestamp < 0.30)
+        let isMicSpeaking = (now - lastMicSpeechTimestamp < 0.40)
 
-        if framesToMix > 0 {
+        if availableSys > 0 {
+            let framesToMix = min(micFrames, availableSys)
             guard let mixedBuffer = AVAudioPCMBuffer(pcmFormat: Self.canonicalFormat, frameCapacity: AVAudioFrameCount(micFrames)),
                   let mixChannel = mixedBuffer.floatChannelData?[0] else {
                 mixerLock.unlock()
@@ -402,16 +405,23 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
             }
             mixedBuffer.frameLength = AVAudioFrameCount(micFrames)
 
+            // When user on mic is quiet, suppress ambient room hiss (0.05 gain) so the call / song is 100% clean
+            let micGain: Float = isMicSpeaking ? 1.0 : 0.05
+            var sysGain: Float = 1.0
+            if sysRMSLevel < 0.08 && sysRMSLevel > 0.002 {
+                sysGain = min(2.0, 0.08 / max(sysRMSLevel, 0.01))
+            }
+
             for i in 0..<framesToMix {
-                let micSample = micChannel[i]
-                let sysSample = sysAudioRingBuffer[i]
+                let micSample = micChannel[i] * micGain
+                let sysSample = sysAudioRingBuffer[i] * sysGain
                 let mixed = micSample + sysSample
                 mixChannel[i] = max(-1.0, min(1.0, mixed))
             }
             sysAudioRingBuffer.removeFirst(framesToMix)
 
             for i in framesToMix..<micFrames {
-                mixChannel[i] = micChannel[i]
+                mixChannel[i] = micChannel[i] * micGain
             }
             mixerLock.unlock()
 
@@ -420,6 +430,11 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
             onPCMBuffer?(mixedBuffer)
         } else {
             mixerLock.unlock()
+            // If system audio was active very recently but ring buffer is empty for a few ms,
+            // don't send room noise alone if user is silent to avoid chopping words
+            if isSystemActive && !isMicSpeaking {
+                return
+            }
             emitAudioLevel(micRMS)
             onPCMBuffer?(canonicalMic)
         }
@@ -439,39 +454,30 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
 
         let sysRMS = calculateRMS(channelData: sysChannel, frameLength: sysFrames)
         let now = CACurrentMediaTime()
-        if sysRMS > 0.005 {
+        if sysRMS > 0.002 {
             lastSystemAudioTimestamp = now
+            sysRMSLevel = sysRMS
         }
 
-        mixerLock.lock()
-        let micIsActive = (now - lastMicBufferTime < 0.20)
-        let micIsSpeaking = (now - lastMicSpeechTimestamp < 0.35)
+        let micIsActive = (now - lastMicBufferTime < 0.25)
 
         if activeSource == .systemAudio || !micIsActive {
-            mixerLock.unlock()
+            // Standalone system audio mode OR fallback if mic engine is inactive
             emitAudioLevel(sysRMS)
             onPCMBuffer?(canonicalSys)
             return
         }
 
-        if !micIsSpeaking {
-            // User on mic is not speaking, but caller is speaking:
-            // Flush remaining ring buffer and deliver caller's speech immediately with 0ms delay!
-            sysAudioRingBuffer.removeAll(keepingCapacity: true)
-            mixerLock.unlock()
-            emitAudioLevel(sysRMS)
-            onPCMBuffer?(canonicalSys)
-        } else {
-            // Both user and caller are speaking simultaneously:
-            // Queue into ring buffer to mix sample-by-sample into the 21ms mic buffer
-            for i in 0..<sysFrames {
-                sysAudioRingBuffer.append(sysChannel[i])
-            }
-            if sysAudioRingBuffer.count > maxRingBufferSize {
-                sysAudioRingBuffer.removeFirst(sysAudioRingBuffer.count - maxRingBufferSize)
-            }
-            mixerLock.unlock()
+        // In combined mode: queue into ring buffer for synchronized mixing with microphone frames
+        mixerLock.lock()
+        for i in 0..<sysFrames {
+            sysAudioRingBuffer.append(sysChannel[i])
         }
+        // Limit to max ~250ms (12,000 samples at 48kHz) to eliminate any lag accumulation
+        if sysAudioRingBuffer.count > 12000 {
+            sysAudioRingBuffer.removeFirst(sysAudioRingBuffer.count - 12000)
+        }
+        mixerLock.unlock()
     }
 
     // MARK: - Universal Canonical Converter (Any CMSampleBuffer -> 48kHz Mono Float32)
@@ -490,20 +496,36 @@ public final class AudioCaptureManager: NSObject, @unchecked Sendable {
         }
         tempPCM.frameLength = AVAudioFrameCount(numSamples)
 
-        let bytesPerFrame = inFormat.streamDescription.pointee.mBytesPerFrame
-        let byteSize = UInt32(numSamples) * (bytesPerFrame > 0 ? bytesPerFrame : 4)
-        let bufferListPtr = UnsafeMutableAudioBufferListPointer(tempPCM.mutableAudioBufferList)
-        for i in 0..<bufferListPtr.count {
-            bufferListPtr[i].mDataByteSize = byteSize
-        }
-
         let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
             sampleBuffer,
             at: 0,
             frameCount: Int32(numSamples),
             into: tempPCM.mutableAudioBufferList
         )
-        guard status == noErr else { return nil }
+        guard status == noErr else {
+            return nil
+        }
+
+        // Fast-path: 48kHz Float32 stereo or mono downmix directly into canonical 48kHz Mono Float32
+        if inFormat.sampleRate == 48000 && inFormat.commonFormat == .pcmFormatFloat32 {
+            guard let canonical = AVAudioPCMBuffer(pcmFormat: Self.canonicalFormat, frameCapacity: AVAudioFrameCount(numSamples)) else {
+                return nil
+            }
+            canonical.frameLength = AVAudioFrameCount(numSamples)
+            guard let outPtr = canonical.floatChannelData?[0] else { return nil }
+
+            if inFormat.channelCount >= 2,
+               let inL = tempPCM.floatChannelData?[0],
+               let inR = tempPCM.floatChannelData?[1] {
+                for i in 0..<Int(numSamples) {
+                    outPtr[i] = (inL[i] + inR[i]) * 0.5
+                }
+                return canonical
+            } else if let in0 = tempPCM.floatChannelData?[0] {
+                outPtr.initialize(from: in0, count: Int(numSamples))
+                return canonical
+            }
+        }
 
         if inFormat == Self.canonicalFormat {
             return tempPCM

@@ -223,7 +223,7 @@ public final class TranscriptionManager {
         request.requiresOnDeviceRecognition = false
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
-        request.taskHint = .dictation
+        request.taskHint = .unspecified
 
         requestLock.lock()
         self.recognitionRequest = request
