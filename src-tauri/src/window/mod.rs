@@ -255,15 +255,12 @@ fn is_gnome_wayland_session() -> bool {
 
 #[cfg(target_os = "linux")]
 fn apply_linux_layer_shell(window: &WebviewWindow) {
-    use gtk::prelude::*;
     use gtk_layer_shell::{Edge, Layer, LayerShell};
 
     if let Ok(gtk_win) = window.gtk_window() {
-        if gtk_layer_shell::is_supported() {
-            gtk_win.init_layer_shell();
-            gtk_win.set_layer(Layer::Overlay);
-            gtk_win.set_anchor(Edge::Top, true);
-            gtk_win.set_exclusive_zone(-1);
-        }
+        gtk_win.init_layer_shell();
+        gtk_win.set_layer(Layer::Overlay);
+        gtk_win.set_anchor(Edge::Top, true);
+        gtk_win.set_exclusive_zone(-1);
     }
 }
