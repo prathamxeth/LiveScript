@@ -80,7 +80,16 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'LiveScript v__VERSION__'
-          releaseBody: 'Cross-platform release builds for macOS (Universal DMG), Windows (MSI & EXE), and Linux (DEB, RPM, AppImage).'
+          releaseBody: |
+            Cross-platform release builds for macOS (Universal DMG: arm64 + x86_64, macOS 13.0+), Windows (MSI & NSIS), and Linux (DEB, RPM, AppImage).
+
+            ### macOS Installation (Not Apple-Notarized)
+            LiveScript is free, open-source software and is **not signed with an Apple Developer ID or notarized by Apple** (ad-hoc signed only). macOS Gatekeeper will show an unidentified-developer warning on first launch. **Never disable Gatekeeper globally.**
+
+            1. **Verify SHA-256**: `shasum -a 256 LiveScript_1.0.0_universal.dmg` (compare against `checksums-macos-15-intel`).
+            2. **Install**: Open the DMG and drag `LiveScript.app` to `Applications`.
+            3. **First Launch**: Control-click `Applications/LiveScript.app` → **Open** → **Open** (or on macOS 15+, click **Open Anyway** in **System Settings → Privacy & Security**).
+            4. **Updates**: Because the app is ad-hoc signed, updating to a new build may require re-granting Microphone / Screen Recording permissions or re-authorizing Keychain access for your Groq API key.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

@@ -97,6 +97,37 @@
 
 ---
 
+## 📦 macOS Installation & Verification
+
+> [!NOTE]
+> **Notarization Disclosure**: LiveScript is free, open-source software distributed **without an Apple Developer ID signature or Apple notarization**. The universal macOS DMG (`arm64` + `x86_64`, macOS 13.0+) is ad-hoc signed during CI builds.
+
+Because the app is not notarized by Apple, macOS Gatekeeper will show an **"unidentified developer"** / **"cannot be verified"** warning on first launch. **Do not disable Gatekeeper globally.** Instead, use the safe per-app Finder method below:
+
+### 1. Verify the DMG SHA-256 Checksum (Recommended)
+Compare the downloaded DMG against the SHA-256 hash published in the `checksums-macos-15-intel` workflow artifact on the release:
+
+```bash
+shasum -a 256 ~/Downloads/LiveScript_1.0.0_universal.dmg
+```
+
+### 2. Install via Finder
+1. Double-click `LiveScript_1.0.0_universal.dmg` to mount it.
+2. Drag **`LiveScript.app`** into your **`Applications`** folder.
+3. Eject the mounted DMG volume.
+
+### 3. First Launch (Per-App Gatekeeper Bypass)
+1. Open **`Applications`** in Finder.
+2. **Control-click** (or right-click) **`LiveScript.app`** and choose **Open**, then click **Open** in the confirmation dialog.
+   - *(On macOS Sequoia 15+ where Open is blocked on first double-click: open **System Settings → Privacy & Security**, scroll to the Security section, and click **Open Anyway** next to LiveScript.)*
+3. Grant **Microphone** and **Screen Recording** permissions when prompted so LiveScript can capture live speech and meeting audio.
+
+### 4. Updates, Permissions (TCC) & Keychain Notes
+- Because the app is ad-hoc signed (no Apple Team ID), macOS ties **Microphone / Screen Recording** permissions and **Keychain** (`groq-api-key`) access to the binary's code hash (`CDHash`).
+- Permissions persist across normal restarts of the same version, but **replacing `LiveScript.app` during an update may require re-granting Screen Recording/Microphone permissions or re-authorizing Keychain access**.
+
+---
+
 ## 📄 License
 
 LiveScript is distributed under the **[MIT License](LICENSE)**:
