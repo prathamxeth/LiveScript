@@ -1,0 +1,103 @@
+name: Release Cross-Platform Builds
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-matrix:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: '--runner cargo-auditable --target universal-apple-darwin --bundles dmg'
+          - platform: windows-latest
+            args: '--runner cargo-auditable --bundles msi,nsis'
+          - platform: ubuntu-22.04
+            args: '--runner cargo-auditable --bundles deb,rpm,appimage'
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: 'src-tauri -> target'
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-layer-shell-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            patchelf \
+            build-essential \
+            cmake \
+            clang \
+            pkg-config
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend typecheck and build
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Install cargo-auditable
+        run: cargo install cargo-auditable --version 0.6.6 --locked
+
+      - name: Build Tauri application bundles
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'LiveScript v__VERSION__'
+          releaseBody: 'Cross-platform release builds for macOS (Universal DMG), Windows (MSI & EXE), and Linux (DEB, RPM, AppImage).'
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Generate and verify SHA-256 checksums for release bundles
+        shell: bash
+        run: |
+          mkdir -p checksums
+          find src-tauri/target -type f \( -name '*.dmg' -o -name '*.msi' -o -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -print0 \
+            | xargs -0 -I{} sh -c 'sha256sum "{}" || shasum -a 256 "{}"' > checksums/SHA256SUMS.txt
+          test -s checksums/SHA256SUMS.txt
+          cat checksums/SHA256SUMS.txt
+          sha256sum -c checksums/SHA256SUMS.txt || shasum -a 256 -c checksums/SHA256SUMS.txt
+
+      - name: Upload SHA-256 checksums artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: checksums-${{ matrix.platform }}
+          path: checksums/SHA256SUMS.txt

@@ -214,10 +214,12 @@ public enum LiveScriptTheme {
 
         /// Automatic Font Registration for Bundled Fonts (Coolvetica)
         public static func registerCustomFonts() {
+            let cwdFont = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("Resources/Fonts/Coolvetica.ttf")
             let fontURLs = [
                 Bundle.main.url(forResource: "Coolvetica", withExtension: "ttf", subdirectory: "Fonts"),
                 Bundle.main.url(forResource: "Coolvetica", withExtension: "ttf"),
-                URL(fileURLWithPath: "/Users/pratham/.gemini/antigravity-ide/scratch/DynamicNotchAudio/Resources/Fonts/Coolvetica.ttf")
+                FileManager.default.fileExists(atPath: cwdFont.path) ? cwdFont : nil
             ].compactMap { $0 }
 
             for url in fontURLs {

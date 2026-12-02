@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-process-text-transcript"
+description = "Enables the process_text_transcript command without any pre-configured scope."
+commands.allow = ["process_text_transcript"]
+
+[[permission]]
+identifier = "deny-process-text-transcript"
+description = "Denies the process_text_transcript command without any pre-configured scope."
+commands.deny = ["process_text_transcript"]

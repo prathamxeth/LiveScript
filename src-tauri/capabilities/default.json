@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Least-privilege capability for the main LiveScript overlay window",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-get-notch-geometry",
+    "allow-update-pill-bounds",
+    "allow-get-pipeline-state",
+    "allow-set-audio-source",
+    "allow-set-engine-mode",
+    "allow-set-groq-api-key",
+    "allow-set-google-translation-enabled",
+    "allow-set-languages",
+    "allow-speak-text",
+    "allow-stop-speaking",
+    "allow-pause-pipeline",
+    "allow-resume-pipeline",
+    "allow-clear-transcript"
+  ]
+}

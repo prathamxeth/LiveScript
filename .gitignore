@@ -6,6 +6,15 @@ Packages/
 *.xcworkspace
 DerivedData/
 
+# Node / Frontend / Tauri
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+.env
+.env.*
+!.env.example
+
 # Binaries and Distribution Archives
 *.app
 *.dmg

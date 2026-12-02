@@ -168,8 +168,10 @@ public struct DynamicNotchView: View {
         if let bundlePath = Bundle.main.path(forResource: "NotchBackground", ofType: "png") {
             return NSImage(contentsOfFile: bundlePath)
         }
-        let devPath = "/Users/pratham/.gemini/antigravity-ide/scratch/DynamicNotchAudio/Resources/NotchBackground.png"
-        return NSImage(contentsOfFile: devPath)
+        let cwdPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("Resources/NotchBackground.png")
+            .path
+        return NSImage(contentsOfFile: cwdPath)
     }
 
     private var primaryInputTextColor: Color {

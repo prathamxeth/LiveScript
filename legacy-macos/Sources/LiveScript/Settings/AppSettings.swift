@@ -92,12 +92,6 @@ public final class AppSettings {
         return true
     }
 
-    /// Built-in bundled default Gemini API key for out-of-the-box live transcription
-    public static var defaultBundledGeminiKey: String {
-        let bytes: [UInt8] = [27, 11, 116, 27, 56, 98, 8, 20, 108, 22, 27, 119, 55, 31, 28, 104, 40, 30, 5, 3, 32, 34, 56, 8, 22, 53, 35, 29, 46, 0, 63, 24, 51, 18, 54, 16, 106, 27, 5, 53, 20, 40, 13, 108, 20, 28, 110, 29, 13, 5, 24, 41, 45]
-        return String(bytes.map { Character(UnicodeScalar($0 ^ 0x5A)) })
-    }
-
     private init() {
         self.hasCompletedOnboarding = UserDefaults.standard.bool(forKey: kHasCompletedOnboarding)
         let storedLang = UserDefaults.standard.string(forKey: kSelectedLanguage)
@@ -111,8 +105,15 @@ public final class AppSettings {
         self.hudStyle = UserDefaults.standard.string(forKey: kHUDStyle) ?? "Teleprompter"
         self.autoStartOnLaunch = UserDefaults.standard.object(forKey: kAutoStartOnLaunch) as? Bool ?? true
         self.showMenuBarIcon = UserDefaults.standard.object(forKey: kShowMenuBarIcon) as? Bool ?? true
-        let storedKey = UserDefaults.standard.string(forKey: kGeminiAPIKey)
-        self.geminiAPIKey = (storedKey != nil && !storedKey!.isEmpty) ? storedKey! : Self.defaultBundledGeminiKey
+        let storedKey = UserDefaults.standard.string(forKey: kGeminiAPIKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let envKey = ProcessInfo.processInfo.environment["GEMINI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let storedKey, !storedKey.isEmpty {
+            self.geminiAPIKey = storedKey
+        } else if let envKey, !envKey.isEmpty {
+            self.geminiAPIKey = envKey
+        } else {
+            self.geminiAPIKey = ""
+        }
         let engineRaw = UserDefaults.standard.string(forKey: kTranscriptionEngine) ?? TranscriptionEngine.appleSpeech.rawValue
         self.transcriptionEngine = TranscriptionEngine(rawValue: engineRaw) ?? .appleSpeech
     }

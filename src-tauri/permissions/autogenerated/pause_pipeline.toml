@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pause-pipeline"
+description = "Enables the pause_pipeline command without any pre-configured scope."
+commands.allow = ["pause_pipeline"]
+
+[[permission]]
+identifier = "deny-pause-pipeline"
+description = "Denies the pause_pipeline command without any pre-configured scope."
+commands.deny = ["pause_pipeline"]

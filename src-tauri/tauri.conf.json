@@ -1,0 +1,59 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LiveScript",
+  "version": "1.0.0",
+  "identifier": "com.antigravity.livescript",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "LiveScript",
+        "width": 540,
+        "height": 180,
+        "x": 450,
+        "y": 0,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": true
+      }
+    ],
+    "withGlobalTauri": false,
+    "security": {
+      "pattern": {
+        "use": "isolation",
+        "options": {
+          "dir": "../src-tauri/isolation"
+        }
+      },
+      "capabilities": ["default"],
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'none'; form-action 'none'; frame-src 'self' tauri: http://tauri.localhost https://tauri.localhost; connect-src ipc: http://ipc.localhost tauri: http://tauri.localhost https://tauri.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'self' tauri: http://tauri.localhost https://tauri.localhost",
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'none'; form-action 'none'; frame-src 'self' tauri: http://tauri.localhost https://tauri.localhost; connect-src ipc: http://ipc.localhost tauri: http://tauri.localhost https://tauri.localhost ws://localhost:1420 http://localhost:1420; object-src 'none'; base-uri 'none'; frame-ancestors 'self' http://localhost:1420 tauri: http://tauri.localhost https://tauri.localhost",
+      "dangerousDisableAssetCspModification": false,
+      "freezePrototype": true,
+      "headers": {
+        "X-Content-Type-Options": "nosniff"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
