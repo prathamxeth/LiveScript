@@ -10,6 +10,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 const GROQ_TRANSCRIPTION_ENDPOINT: &str = "https://api.groq.com/openai/v1/audio/transcriptions";
 const GROQ_CHAT_ENDPOINT: &str = "https://api.groq.com/openai/v1/chat/completions";
+const OPENAI_TRANSCRIPTION_ENDPOINT: &str = "https://api.openai.com/v1/audio/transcriptions";
+const OPENAI_CHAT_ENDPOINT: &str = "https://api.openai.com/v1/chat/completions";
 const MAX_GROQ_RESPONSE_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -189,6 +191,15 @@ impl GeminiLiveService {
         api_key: &str,
         _target_lang: &str,
     ) -> reqwest::RequestBuilder {
+        let raw_key = api_key.trim();
+        let clean_key = raw_key.split('|').next().unwrap_or(raw_key).trim();
+        let is_openai = clean_key.starts_with("sk-");
+        let (stt_endpoint, stt_model) = if is_openai {
+            (OPENAI_TRANSCRIPTION_ENDPOINT, "whisper-1")
+        } else {
+            (GROQ_TRANSCRIPTION_ENDPOINT, "whisper-large-v3-turbo")
+        };
+
         let part = Part::bytes(wav_data.to_vec())
             .file_name("audio.wav")
             .mime_str("audio/wav")
@@ -196,12 +207,12 @@ impl GeminiLiveService {
 
         let form = Form::new()
             .part("file", part)
-            .text("model", "whisper-large-v3-turbo")
+            .text("model", stt_model)
             .text("response_format", "verbose_json");
 
         self.client
-            .post(GROQ_TRANSCRIPTION_ENDPOINT)
-            .bearer_auth(api_key)
+            .post(stt_endpoint)
+            .bearer_auth(clean_key)
             .multipart(form)
     }
 
@@ -214,26 +225,58 @@ impl GeminiLiveService {
             return String::new();
         }
 
-        let payload = serde_json::json!({
-            "model": "llama-3.1-8b-instant",
-            "temperature": 0.0,
-            "max_tokens": 256,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": format!("Translate the user's speech accurately into {effective_target}. Output ONLY the raw translated text without quotes or markdown.")
-                },
-                {
-                    "role": "user",
-                    "content": text
-                }
-            ]
-        });
+        let raw_key = api_key.trim();
+        let (clean_key, model_override) = match raw_key.split_once('|') {
+            Some((k, m)) => (k.trim(), Some(m.trim()).filter(|s| !s.is_empty())),
+            None => (raw_key, None),
+        };
+
+        let (chat_endpoint, default_model) = if clean_key.starts_with("sk-") {
+            (OPENAI_CHAT_ENDPOINT, "gpt-4o-mini")
+        } else {
+            (GROQ_CHAT_ENDPOINT, "openai/gpt-oss-20b")
+        };
+        let chat_model = model_override.unwrap_or(default_model);
+
+        let payload = if chat_model.contains("gpt-oss") {
+            serde_json::json!({
+                "model": chat_model,
+                "temperature": 0.0,
+                "max_tokens": 256,
+                "reasoning_effort": "low",
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": format!("Translate the user's speech accurately into {effective_target}. Output ONLY the raw translated text without quotes or markdown.")
+                    },
+                    {
+                        "role": "user",
+                        "content": text
+                    }
+                ]
+            })
+        } else {
+            serde_json::json!({
+                "model": chat_model,
+                "temperature": 0.0,
+                "max_tokens": 256,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": format!("Translate the user's speech accurately into {effective_target}. Output ONLY the raw translated text without quotes or markdown.")
+                    },
+                    {
+                        "role": "user",
+                        "content": text
+                    }
+                ]
+            })
+        };
 
         let Ok(resp) = self
             .client
-            .post(GROQ_CHAT_ENDPOINT)
-            .bearer_auth(api_key)
+            .post(chat_endpoint)
+            .bearer_auth(clean_key)
             .json(&payload)
             .send()
             .await

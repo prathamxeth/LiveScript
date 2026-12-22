@@ -244,6 +244,46 @@ fn clear_transcript(pipeline: State<'_, Arc<PipelineManager>>) -> PipelineSnapsh
     pipeline.snapshot()
 }
 
+#[tauri::command]
+async fn list_ollama_models() -> Result<Vec<String>, String> {
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(2))
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+        .map_err(|e| format!("Failed to create HTTP client: {e}"))?;
+
+    let resp = client
+        .get("http://127.0.0.1:11434/api/tags")
+        .send()
+        .await
+        .map_err(|_| "Ollama is not running at http://127.0.0.1:11434. Start it with 'ollama serve'.".to_string())?;
+
+    if !resp.status().is_success() {
+        return Err(format!("Ollama returned HTTP {}", resp.status()));
+    }
+
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Invalid Ollama response: {e}"))?;
+
+    let models: Vec<String> = json
+        .get("models")
+        .and_then(|m| m.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| item.get("name").and_then(|n| n.as_str()).map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if models.is_empty() {
+        return Err("Ollama is running, but no models are installed. Run e.g. 'ollama pull llama3.2'.".to_string());
+    }
+
+    Ok(models)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let pipeline = PipelineManager::new_arc();
@@ -312,7 +352,8 @@ pub fn run() {
             stop_speaking,
             pause_pipeline,
             resume_pipeline,
-            clear_transcript
+            clear_transcript,
+            list_ollama_models
         ])
         .build(tauri::generate_context!())
         .expect("error while building LiveScript Tauri application");

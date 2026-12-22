@@ -19,6 +19,7 @@
     "allow-stop-speaking",
     "allow-pause-pipeline",
     "allow-resume-pipeline",
-    "allow-clear-transcript"
+    "allow-clear-transcript",
+    "allow-list-ollama-models"
   ]
 }

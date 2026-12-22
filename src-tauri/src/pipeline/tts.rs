@@ -109,7 +109,7 @@ impl TtsPlayer {
         self.state.lock().map(|g| g.is_speaking).unwrap_or(false)
     }
 
-    pub fn speak(&self, text: &str, _language_code: Option<&str>) -> Result<(), String> {
+    pub fn speak(&self, text: &str, language_code: Option<&str>) -> Result<(), String> {
         let trimmed = text.trim();
         if trimmed.is_empty() {
             Self::emit_speaking(&self.app_handle, false);
@@ -137,6 +137,26 @@ impl TtsPlayer {
         guard.current_text = trimmed.to_string();
 
         if let Some(ref mut tts) = guard.engine {
+            if let Some(lang) = language_code.map(str::trim).filter(|l| !l.is_empty()) {
+                let target_base = lang.split(['-', '_']).next().unwrap_or(lang).to_lowercase();
+                if let Ok(voices) = tts.voices() {
+                    let matched = voices
+                        .iter()
+                        .find(|v| v.language().to_string().eq_ignore_ascii_case(lang))
+                        .or_else(|| {
+                            voices.iter().find(|v| {
+                                let v_lang = v.language().to_string().to_lowercase();
+                                v_lang == target_base
+                                    || v_lang.starts_with(&format!("{target_base}-"))
+                                    || v_lang.starts_with(&format!("{target_base}_"))
+                            })
+                        });
+                    if let Some(voice) = matched {
+                        let _ = tts.set_voice(voice);
+                    }
+                }
+            }
+
             if let Err(err) = tts.speak(trimmed, true) {
                 // Guarantee unmute and UI reset on synchronous synthesis error.
                 guard.is_speaking = false;

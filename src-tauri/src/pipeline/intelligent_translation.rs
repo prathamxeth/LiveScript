@@ -29,7 +29,9 @@ pub struct TranslationResult {
 /// 4. Local `InstantTranslationEngine` lexical fallback (zero network)
 pub struct IntelligentTranslationService {
     cache: Mutex<LruCache<String, TranslationResult>>,
+    discovered_models: Mutex<HashMap<String, String>>,
     client: Client,
+    local_client: Client,
     instant: InstantTranslationEngine,
     phrases: Vec<(&'static str, &'static str, &'static str)>,
     lexicon: HashMap<&'static str, (&'static str, &'static str)>,
@@ -47,8 +49,16 @@ impl IntelligentTranslationService {
         let client = Client::builder()
             .https_only(true)
             .redirect(Policy::none())
+            .connect_timeout(Duration::from_secs(4))
+            .timeout(Duration::from_secs(6))
+            .user_agent("LiveScript/1.0")
+            .build()
+            .unwrap_or_else(|_| Client::new());
+
+        let local_client = Client::builder()
+            .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(2))
-            .timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(12))
             .user_agent("LiveScript/1.0")
             .build()
             .unwrap_or_else(|_| Client::new());
@@ -305,7 +315,9 @@ impl IntelligentTranslationService {
 
         Self {
             cache: Mutex::new(LruCache::new(cap)),
+            discovered_models: Mutex::new(HashMap::new()),
             client,
+            local_client,
             instant: InstantTranslationEngine::new(),
             phrases,
             lexicon,
@@ -695,6 +707,14 @@ impl IntelligentTranslationService {
                 source_language
             };
 
+        let raw_entry = api_key.trim();
+        let (trimmed_key, model_override) = match raw_entry.split_once('|') {
+            Some((k, m)) => (
+                k.trim(),
+                Some(m.trim()).filter(|s| !s.is_empty()),
+            ),
+            None => (raw_entry, None),
+        };
         let prompt = format!(
             "You are an expert real-time translation engine.\n\
              Translate accurately from {source_prompt} into {target_language}.\n\
@@ -702,22 +722,186 @@ impl IntelligentTranslationService {
              Spoken Text:\n{text}"
         );
 
-        let body = serde_json::json!({
-            "model": "llama-3.1-8b-instant",
-            "temperature": 0.0,
-            "max_tokens": 256,
-            "messages": [
+        let strip_think = |s: &str| -> String {
+            let cleaned = if let Some(end) = s.rfind("</think>") {
+                &s[end + "</think>".len()..]
+            } else {
+                s
+            };
+            cleaned
+                .trim()
+                .trim_matches(|c| c == '"' || c == '“' || c == '”')
+                .trim()
+                .to_string()
+        };
+
+        // Local Ollama (http://127.0.0.1:11434)
+        if trimmed_key.eq_ignore_ascii_case("ollama")
+            || trimmed_key.starts_with("ollama:")
+            || trimmed_key.starts_with("http://localhost:11434")
+            || trimmed_key.starts_with("http://127.0.0.1:11434")
+        {
+            let mut model_name = model_override
+                .map(|m| m.to_string())
+                .or_else(|| {
+                    trimmed_key
+                        .strip_prefix("ollama:")
+                        .map(str::trim)
+                        .filter(|m| !m.is_empty())
+                        .map(|m| m.to_string())
+                });
+
+            if model_name.is_none() {
+                if let Ok(tags_resp) = self
+                    .local_client
+                    .get("http://127.0.0.1:11434/api/tags")
+                    .send()
+                    .await
                 {
-                    "role": "user",
-                    "content": prompt
+                    if let Some(tags_json) = Self::read_bounded_json(tags_resp).await {
+                        model_name = tags_json
+                            .get("models")
+                            .and_then(|m| m.as_array())
+                            .and_then(|arr| arr.first())
+                            .and_then(|first| first.get("name"))
+                            .and_then(|n| n.as_str())
+                            .map(|s| s.to_string());
+                    }
                 }
-            ]
-        });
+            }
+
+            let chosen_model = model_name.unwrap_or_else(|| "llama3.2".to_string());
+            let body = serde_json::json!({
+                "model": chosen_model,
+                "stream": false,
+                "options": { "temperature": 0.0 },
+                "messages": [{ "role": "user", "content": prompt }]
+            });
+            let resp = self
+                .local_client
+                .post("http://127.0.0.1:11434/api/chat")
+                .json(&body)
+                .send()
+                .await
+                .ok()?;
+            let json = Self::read_bounded_json(resp).await?;
+            let raw = json
+                .get("message")?
+                .get("content")?
+                .as_str()?;
+            return Some(strip_think(raw));
+        }
+
+        // Anthropic Claude BYOK (sk-ant-...)
+        if trimmed_key.starts_with("sk-ant-") {
+            let claude_model = model_override.unwrap_or("claude-3-5-haiku-latest");
+            let body = serde_json::json!({
+                "model": claude_model,
+                "max_tokens": 256,
+                "temperature": 0.0,
+                "messages": [{ "role": "user", "content": prompt }]
+            });
+            let resp = self
+                .client
+                .post("https://api.anthropic.com/v1/messages")
+                .header("x-api-key", trimmed_key)
+                .header("anthropic-version", "2023-06-01")
+                .json(&body)
+                .send()
+                .await
+                .ok()?;
+            let json = Self::read_bounded_json(resp).await?;
+            let raw = json
+                .get("content")?
+                .get(0)?
+                .get("text")?
+                .as_str()?;
+            return Some(strip_think(raw));
+        }
+
+        // Google Gemini BYOK (AIza...)
+        if trimmed_key.starts_with("AIza") {
+            let gemini_model = model_override.unwrap_or("gemini-2.0-flash");
+            let url = format!(
+                "https://generativelanguage.googleapis.com/v1beta/models/{gemini_model}:generateContent"
+            );
+            let body = serde_json::json!({
+                "contents": [{ "parts": [{ "text": prompt }] }],
+                "generationConfig": { "temperature": 0.0, "maxOutputTokens": 256 }
+            });
+            let resp = self
+                .client
+                .post(&url)
+                .header("x-goog-api-key", trimmed_key)
+                .json(&body)
+                .send()
+                .await
+                .ok()?;
+            let json = Self::read_bounded_json(resp).await?;
+            let raw = json
+                .get("candidates")?
+                .get(0)?
+                .get("content")?
+                .get("parts")?
+                .get(0)?
+                .get("text")?
+                .as_str()?;
+            return Some(strip_think(raw));
+        }
+
+        // OpenRouter / OpenAI / Groq (with dynamic /v1/models discovery if no override)
+        let (provider_tag, endpoint, models_url, default_model) = if trimmed_key.starts_with("sk-or-") {
+            (
+                "openrouter",
+                "https://openrouter.ai/api/v1/chat/completions",
+                Some("https://openrouter.ai/api/v1/models"),
+                "openai/gpt-4o-mini",
+            )
+        } else if trimmed_key.starts_with("sk-") {
+            (
+                "openai",
+                "https://api.openai.com/v1/chat/completions",
+                Some("https://api.openai.com/v1/models"),
+                "gpt-4o-mini",
+            )
+        } else {
+            (
+                "groq",
+                "https://api.groq.com/openai/v1/chat/completions",
+                Some("https://api.groq.com/openai/v1/models"),
+                "openai/gpt-oss-20b",
+            )
+        };
+
+        let model = if let Some(m) = model_override {
+            m.to_string()
+        } else {
+            self.resolve_openai_compat_model(provider_tag, models_url, trimmed_key, default_model)
+                .await
+        };
+
+        let is_reasoning = model.contains("gpt-oss") || model.contains("deepseek-r1");
+        let body = if is_reasoning && provider_tag == "groq" {
+            serde_json::json!({
+                "model": model,
+                "temperature": 0.0,
+                "max_tokens": 256,
+                "reasoning_effort": "low",
+                "messages": [{ "role": "user", "content": prompt }]
+            })
+        } else {
+            serde_json::json!({
+                "model": model,
+                "temperature": 0.0,
+                "max_tokens": 256,
+                "messages": [{ "role": "user", "content": prompt }]
+            })
+        };
 
         let resp = self
             .client
-            .post("https://api.groq.com/openai/v1/chat/completions")
-            .bearer_auth(api_key)
+            .post(endpoint)
+            .bearer_auth(trimmed_key)
             .json(&body)
             .send()
             .await
@@ -731,12 +915,65 @@ impl IntelligentTranslationService {
             .get("content")?
             .as_str()?;
 
-        Some(
-            raw.trim()
-                .trim_matches(|c| c == '"' || c == '“' || c == '”')
-                .trim()
-                .to_string(),
-        )
+        Some(strip_think(raw))
+    }
+
+    async fn resolve_openai_compat_model(
+        &self,
+        provider_tag: &str,
+        models_url: Option<&str>,
+        api_key: &str,
+        fallback: &str,
+    ) -> String {
+        let cache_key = format!("{provider_tag}:{}", api_key.chars().take(10).collect::<String>());
+        if let Ok(guard) = self.discovered_models.lock() {
+            if let Some(cached) = guard.get(&cache_key) {
+                return cached.clone();
+            }
+        }
+
+        let mut chosen = fallback.to_string();
+        if let Some(url) = models_url {
+            if provider_tag == "groq" || provider_tag == "openai" {
+                if let Ok(resp) = self.client.get(url).bearer_auth(api_key).send().await {
+                    if let Some(json) = Self::read_bounded_json(resp).await {
+                        if let Some(arr) = json.get("data").and_then(|d| d.as_array()) {
+                            let ids: Vec<&str> = arr
+                                .iter()
+                                .filter_map(|m| m.get("id").and_then(|v| v.as_str()))
+                                .collect();
+                            let preferred: &[&str] = if provider_tag == "groq" {
+                                &[
+                                    "llama-3.3-70b-versatile",
+                                    "llama-3.1-8b-instant",
+                                    "openai/gpt-oss-20b",
+                                    "qwen/qwen3.8-27b",
+                                    "openai/gpt-oss-120b",
+                                ]
+                            } else {
+                                &["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o"]
+                            };
+                            if let Some(hit) = preferred.iter().find(|p| ids.contains(p)) {
+                                chosen = (*hit).to_string();
+                            } else if let Some(first_chat) = ids.iter().find(|id| {
+                                !id.contains("whisper")
+                                    && !id.contains("guard")
+                                    && !id.contains("orpheus")
+                                    && !id.contains("tts")
+                                    && !id.contains("embedding")
+                            }) {
+                                chosen = (*first_chat).to_string();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Ok(mut guard) = self.discovered_models.lock() {
+            guard.insert(cache_key, chosen.clone());
+        }
+        chosen
     }
 }
 

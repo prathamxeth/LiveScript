@@ -40,6 +40,7 @@ fn main() {
             "pause_pipeline",
             "resume_pipeline",
             "clear_transcript",
+            "list_ollama_models",
         ]),
     ))
     .expect("failed to run tauri-build");

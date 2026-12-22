@@ -59,20 +59,20 @@ fn language_display_name(code: &str) -> &'static str {
 fn load_groq_api_key_from_keyring() -> Zeroizing<String> {
     #[cfg(not(test))]
     {
-        // 1. Canonical Groq keyring entry
+        // 1. Canonical keyring entry
         if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT_GROQ) {
             if let Ok(secret) = entry.get_password() {
                 let trimmed = secret.trim();
-                if !trimmed.is_empty() && !is_gemini_key_format(trimmed) {
+                if !trimmed.is_empty() {
                     return Zeroizing::new(trimmed.to_string());
                 }
             }
         }
 
-        // 2. Canonical GROQ_API_KEY environment variable (never read GEMINI_API_KEY)
+        // 2. Canonical GROQ_API_KEY environment variable
         if let Ok(env_key) = std::env::var("GROQ_API_KEY") {
             let trimmed = env_key.trim();
-            if !trimmed.is_empty() && !is_gemini_key_format(trimmed) {
+            if !trimmed.is_empty() {
                 return Zeroizing::new(trimmed.to_string());
             }
         }
@@ -301,7 +301,7 @@ impl PipelineManager {
             google_translation_enabled: persisted
                 .as_ref()
                 .map(|p| p.google_translation_enabled)
-                .unwrap_or(false),
+                .unwrap_or(true),
             source_language_code: persisted
                 .as_ref()
                 .map(|p| p.source_language_code.clone())
@@ -531,12 +531,6 @@ impl PipelineManager {
 
     pub fn set_groq_api_key(&self, api_key: String) -> Result<(), String> {
         let trimmed = api_key.trim().to_string();
-        if is_gemini_key_format(&trimmed) {
-            return Err(
-                "This looks like a Google Gemini key (AIza...); please enter a Groq API key (gsk_...)."
-                    .to_string(),
-            );
-        }
         save_groq_api_key_to_keyring(&trimmed)?;
         let mut guard = self.lock_state();
         guard.groq_api_key = Zeroizing::new(trimmed);
@@ -575,19 +569,28 @@ impl PipelineManager {
             return None;
         }
 
-        let mode = self
+        let (mode, use_local_stt_for_byok) = self
             .state
             .lock()
-            .map(|g| g.engine_mode)
-            .unwrap_or(EngineMode::LocalOnDevice);
+            .map(|g| {
+                let raw = g.groq_api_key.trim();
+                let k = raw.split('|').next().unwrap_or(raw).trim();
+                let local_stt_needed = k.is_empty()
+                    || k.eq_ignore_ascii_case("ollama")
+                    || k.starts_with("ollama:")
+                    || k.starts_with("http://")
+                    || k.starts_with("sk-ant-")
+                    || k.starts_with("sk-or-")
+                    || is_gemini_key_format(k);
+                (g.engine_mode, local_stt_needed)
+            })
+            .unwrap_or((EngineMode::LocalOnDevice, true));
 
-        match mode {
-            EngineMode::LocalOnDevice => {
-                // Strict privacy isolation: NEVER send audio buffers to Gemini in Local mode.
-                self.local_stt.push_audio_16khz(samples.to_vec());
-                None
-            }
-            EngineMode::GeminiLive => self.gemini.push_pcm_16khz(samples),
+        if mode == EngineMode::LocalOnDevice || use_local_stt_for_byok {
+            self.local_stt.push_audio_16khz(samples.to_vec());
+            None
+        } else {
+            self.gemini.push_pcm_16khz(samples)
         }
     }
 
@@ -623,6 +626,42 @@ impl PipelineManager {
                     Self::handle_quit_if_needed(cmd, &self.app_handle);
                     return;
                 }
+                let mut translation_text = res.translation.clone();
+                if translation_text.trim().is_empty() && !res.original.is_empty() {
+                    let (src_code, tgt_code, tgt_name, google_opt_in, key_val) = {
+                        let guard = self.lock_state();
+                        (
+                            guard.source_language_code.clone(),
+                            guard.target_language_code.clone(),
+                            guard.target_language_name.clone(),
+                            guard.google_translation_enabled,
+                            guard.groq_api_key.clone(),
+                        )
+                    };
+                    if tgt_code != "same" {
+                        let key_opt = if key_val.is_empty() {
+                            None
+                        } else {
+                            Some(key_val.as_str())
+                        };
+                        let fallback = self
+                            .translator
+                            .translate(
+                                &res.original,
+                                "auto",
+                                &src_code,
+                                &tgt_name,
+                                &tgt_code,
+                                key_opt,
+                                google_opt_in,
+                            )
+                            .await;
+                        if !fallback.translated_text.trim().is_empty() {
+                            translation_text = fallback.translated_text;
+                        }
+                    }
+                }
+
                 let mut guard = self.lock_state();
                 if !guard.is_paused {
                     if !res.original.is_empty() {
@@ -634,7 +673,9 @@ impl PipelineManager {
                     if !res.language.is_empty() {
                         guard.detected_language_name = Some(res.language);
                     }
-                    guard.translated_transcript = res.translation;
+                    if !translation_text.trim().is_empty() {
+                        guard.translated_transcript = translation_text;
+                    }
                 }
             }
             None => {
@@ -643,7 +684,7 @@ impl PipelineManager {
                     if guard.engine_mode == EngineMode::GeminiLive {
                         guard.engine_mode = EngineMode::LocalOnDevice;
                         guard.voice_command_feedback = Some(
-                            "Groq key unauthorized (401) — switched to Local Whisper".to_string(),
+                            "API key unauthorized (401) — switched to Local Whisper".to_string(),
                         );
                         self.gemini.stop();
                         Self::persist_locked(&guard);
@@ -705,9 +746,9 @@ impl PipelineManager {
             )
         };
 
-        // Strict local-mode airgap: never dispatch outbound HTTP translation or
-        // transliteration requests when LocalOnDevice is active.
-        if engine_mode == EngineMode::LocalOnDevice {
+        // In LocalOnDevice mode, stay strictly offline unless the user explicitly
+        // provided an external API key or enabled Google Translate fallback.
+        if engine_mode == EngineMode::LocalOnDevice && !google_opt_in && groq_key.is_empty() {
             return None;
         }
 
@@ -919,11 +960,12 @@ mod tests {
     }
 
     #[test]
-    fn masks_api_key_in_snapshot_and_rejects_gemini_keys_for_groq() {
+    fn masks_api_key_in_snapshot_and_supports_byok_providers() {
         let manager = PipelineManager::new();
         assert!(manager
             .set_groq_api_key("AIzaSyTestSecretKey9876".to_string())
-            .is_err());
+            .is_ok());
+        assert!(manager.set_groq_api_key("ollama".to_string()).is_ok());
 
         let _ = manager.set_groq_api_key("gsk_TestSecretKey9876".to_string());
         manager.set_engine_mode(EngineMode::GeminiLive);

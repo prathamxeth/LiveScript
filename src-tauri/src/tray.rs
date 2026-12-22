@@ -95,7 +95,7 @@ pub fn build_tray_menu(
         CheckMenuItemBuilder::with_id("eng_local", "Local / On-Device (Whisper · Zero Network)")
             .checked(snap.engine_mode == EngineMode::LocalOnDevice)
             .build(app)?;
-    let eng_gemini = CheckMenuItemBuilder::with_id("eng_gemini", "Groq Whisper Live (Cloud)")
+    let eng_gemini = CheckMenuItemBuilder::with_id("eng_gemini", "External API Key (Cloud)")
         .checked(snap.engine_mode == EngineMode::GeminiLive)
         .build(app)?;
 
@@ -131,7 +131,7 @@ pub fn build_tray_menu(
     let target_menu = target_builder.build()?;
 
     let api_key_item =
-        MenuItemBuilder::with_id("open_api_key", "Configure Groq API Key...").build(app)?;
+        MenuItemBuilder::with_id("open_api_key", "Configure External API Key...").build(app)?;
     let clear_item = MenuItemBuilder::with_id("clear_screen", "Clear Screen").build(app)?;
     let quit_item = MenuItemBuilder::with_id("quit", "Quit LiveScript").build(app)?;
 

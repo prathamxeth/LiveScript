@@ -70,6 +70,8 @@ export function DynamicNotchHud() {
   const [showSpokenPicker, setShowSpokenPicker] = useState(false);
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState("");
+  const [modelInput, setModelInput] = useState("");
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [isSpeakingTts, setIsSpeakingTts] = useState(false);
   const [copiedFeedback, setCopiedFeedback] = useState(false);
   const [liveAudioLevel, setLiveAudioLevel] = useState<number>(0);
@@ -303,8 +305,18 @@ export function DynamicNotchHud() {
   };
 
   const switchEngine = async (mode: EngineMode) => {
-    if (mode === "geminiLive" && (!snapshot.hasGroqKey || snapshot.engineMode === "geminiLive")) {
-      setShowApiKeyModal(true);
+    if (mode === "geminiLive") {
+      if (!snapshot.hasGroqKey || snapshot.engineMode === "geminiLive") {
+        setShowApiKeyModal((v) => !v);
+        return;
+      }
+      try {
+        const next = await invoke<PipelineSnapshot>("set_engine_mode", { mode });
+        setSnapshot(next);
+        setShowApiKeyModal(true);
+      } catch (err) {
+        showError(err);
+      }
       return;
     }
     try {
@@ -471,14 +483,23 @@ export function DynamicNotchHud() {
     }
   };
 
-  const saveApiKey = async () => {
-    const trimmed = apiKeyInput.trim();
+  const saveApiKey = async (overrideKey?: string) => {
+    const rawKey = (overrideKey ?? apiKeyInput).trim();
+    const trimmedModel = modelInput.trim();
+    const trimmed =
+      overrideKey !== undefined
+        ? rawKey
+        : rawKey.length > 0 && trimmedModel.length > 0 && !rawKey.includes("|")
+          ? `${rawKey}|${trimmedModel}`
+          : rawKey;
     try {
       const next = await invoke<PipelineSnapshot>("set_groq_api_key", {
         apiKey: trimmed,
       });
       setSnapshot(next);
       setApiKeyInput("");
+      setModelInput("");
+      setOllamaModels([]);
       setShowApiKeyModal(false);
       setIpcError(null);
       if (trimmed.length > 0) {
@@ -488,6 +509,21 @@ export function DynamicNotchHud() {
         setSnapshot(updated);
       }
     } catch (err) {
+      showError(err);
+    }
+  };
+
+  const connectOllama = async () => {
+    try {
+      const models = await invoke<string[]>("list_ollama_models");
+      setOllamaModels(models);
+      if (models.length > 0) {
+        setIpcError(null);
+        setVoiceToast(`Ollama ready (${models[0]})`);
+        window.setTimeout(() => setVoiceToast(null), 2200);
+      }
+    } catch (err) {
+      setOllamaModels([]);
       showError(err);
     }
   };
@@ -624,9 +660,9 @@ export function DynamicNotchHud() {
                       : ""
                   }`}
                   onClick={() => switchEngine("geminiLive")}
-                  title="Groq Whisper Live (Cloud)"
+                  title="External API Key (Groq gsk_... or OpenAI sk-...)"
                 >
-                  GROQ
+                  API KEY
                 </button>
               </div>
 
@@ -738,15 +774,22 @@ export function DynamicNotchHud() {
 
             {showApiKeyModal && (
               <div className="api-key-modal-col">
+                <div className="byok-header">
+                  <span className="byok-title">Bring Your Own Key (BYOK) &amp; Local Ollama</span>
+                  <span className="byok-subtitle">
+                    Supports Groq (gsk_…), OpenAI (sk-…), Claude (sk-ant-…), Gemini (AIza…),
+                    OpenRouter (sk-or-…), or local Ollama — stored in macOS Keychain.
+                  </span>
+                </div>
                 <div className="api-key-modal">
-                  <span className="api-key-label">Groq API Key</span>
+                  <span className="api-key-label">Key</span>
                   <input
                     type="password"
                     className="api-key-input"
                     placeholder={
                       snapshot.groqKeyMask
                         ? `Saved (${snapshot.groqKeyMask}) — empty to clear`
-                        : "Paste gsk_... key"
+                        : "gsk_... / sk-... / sk-ant-... / AIza..."
                     }
                     value={apiKeyInput}
                     onChange={(e) => setApiKeyInput(e.target.value)}
@@ -757,8 +800,29 @@ export function DynamicNotchHud() {
                       }
                     }}
                   />
-                  <button type="button" className="chip-btn selected" onClick={saveApiKey}>
+                  <input
+                    type="text"
+                    className="api-key-input"
+                    style={{ maxWidth: "120px" }}
+                    placeholder="Model (auto)"
+                    value={modelInput}
+                    onChange={(e) => setModelInput(e.target.value)}
+                    title="Optional model ID (e.g. gpt-4o-mini, deepseek/deepseek-chat, claude-3-5-haiku-latest)"
+                  />
+                  <button
+                    type="button"
+                    className="chip-btn selected"
+                    onClick={() => void saveApiKey()}
+                  >
                     Save
+                  </button>
+                  <button
+                    type="button"
+                    className="chip-btn"
+                    onClick={() => void connectOllama()}
+                    title="Detect installed Ollama models at http://127.0.0.1:11434"
+                  >
+                    Ollama
                   </button>
                   <button
                     type="button"
@@ -768,6 +832,20 @@ export function DynamicNotchHud() {
                     Cancel
                   </button>
                 </div>
+                {ollamaModels.length > 0 && (
+                  <div className="language-strip">
+                    {ollamaModels.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className="lang-chip"
+                        onClick={() => void saveApiKey(`ollama:${m}`)}
+                      >
+                        🦙 {m}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <label className="privacy-toggle-row">
                   <input
                     type="checkbox"
@@ -775,9 +853,8 @@ export function DynamicNotchHud() {
                     onChange={toggleGoogleTranslation}
                   />
                   <span>
-                    Optional Google Translate &amp; Transliteration (sends speech text to
-                    translate.googleapis.com / inputtools.google.com in Cloud mode; Local mode
-                    never uses network)
+                    Optional Google Translate &amp; Transliteration (free fallback alongside
+                    Local Whisper or BYOK)
                   </span>
                 </label>
               </div>
