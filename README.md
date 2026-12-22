@@ -1,13 +1,15 @@
 <div align="center">
 
-  <img src="Resources/AppIcon.png" alt="LiveScript Logo" width="104" height="104" style="border-radius: 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.35);" />
+  <img src="src-tauri/icons/128x128.png" alt="LiveScript Logo" width="104" height="104" style="border-radius: 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.35);" />
 
   # LiveScript
 
   **Dynamic Island Audio Transcription & Real-Time Neural Translation for the MacBook Screen Notch.**
 
-  [![Platform](https://img.shields.io/badge/Platform-macOS%2014.0%2B-black?style=flat-square&logo=apple&logoColor=white)](https://apple.com/macos)
-  [![Swift](https://img.shields.io/badge/Swift-6.0-FA7343?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
+  [![Platform](https://img.shields.io/badge/Platform-macOS%2013.0%2B-black?style=flat-square&logo=apple&logoColor=white)](https://apple.com/macos)
+  [![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app)
+  [![Rust](https://img.shields.io/badge/Rust-Backend-DEA584?style=flat-square&logo=rust&logoColor=black)](https://www.rust-lang.org)
+  [![React](https://img.shields.io/badge/React-TypeScript-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev)
   [![Architecture](https://img.shields.io/badge/Arch-Universal%20(Apple%20Silicon%20%2B%20Intel)-007ACC?style=flat-square)](https://apple.com)
   [![License: MIT](https://img.shields.io/badge/License-MIT-3DA639?style=flat-square)](LICENSE)
   [![Zero Cost](https://img.shields.io/badge/Cost-100%25%20Free%20%26%20Unmetered-success?style=flat-square)](#)
