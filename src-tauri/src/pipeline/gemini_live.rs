@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -40,6 +40,7 @@ pub struct GeminiLiveService {
     state: Mutex<VadState>,
     next_sequence: AtomicU64,
     latest_completed_sequence: AtomicU64,
+    auth_failed: AtomicBool,
 }
 
 impl Default for GeminiLiveService {
@@ -76,7 +77,12 @@ impl GeminiLiveService {
             }),
             next_sequence: AtomicU64::new(0),
             latest_completed_sequence: AtomicU64::new(0),
+            auth_failed: AtomicBool::new(false),
         }
+    }
+
+    pub fn take_auth_failed(&self) -> bool {
+        self.auth_failed.swap(false, Ordering::AcqRel)
     }
 
     pub fn start(&self, api_key: &str, target_language: Option<&str>) -> Result<(), &'static str> {
@@ -282,10 +288,11 @@ impl GeminiLiveService {
         }
 
         if !resp.status().is_success() {
-            eprintln!(
-                "[LiveScript Groq] Whisper HTTP error status: {}",
-                resp.status()
-            );
+            let status = resp.status();
+            eprintln!("[LiveScript Groq] Whisper HTTP error status: {status}");
+            if status.as_u16() == 401 || status.as_u16() == 403 {
+                self.auth_failed.store(true, Ordering::Release);
+            }
             return None;
         }
 

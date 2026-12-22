@@ -76,44 +76,64 @@ impl ClickThroughController {
                 if !window.is_visible().unwrap_or(false) {
                     continue;
                 }
-                let Ok(cursor) = window.cursor_position() else {
-                    continue;
-                };
-                let Ok(win_pos) = window.outer_position() else {
-                    continue;
-                };
-                let scale = window
-                    .current_monitor()
-                    .ok()
-                    .flatten()
-                    .map(|m| m.scale_factor())
-                    .or_else(|| window.scale_factor().ok())
-                    .filter(|s| s.is_finite() && *s > 0.0)
-                    .unwrap_or(1.0);
-
-                let rel_x = (cursor.x - win_pos.x as f64) / scale;
-                let rel_y = (cursor.y - win_pos.y as f64) / scale;
-
                 let bounds = controller
                     .active_pill
                     .lock()
                     .map(|g| *g)
                     .unwrap_or_default();
 
-                if !rel_x.is_finite()
-                    || !rel_y.is_finite()
-                    || bounds.width <= 0.0
-                    || bounds.height <= 0.0
-                {
+                if bounds.width <= 0.0 || bounds.height <= 0.0 {
                     continue;
                 }
 
-                let inside = rel_x >= bounds.x
-                    && rel_x <= bounds.x + bounds.width
-                    && rel_y >= bounds.y
-                    && rel_y <= bounds.y + bounds.height;
+                #[cfg(target_os = "macos")]
+                {
+                    if let Ok(ns_win) = window.ns_window() {
+                        unsafe {
+                            macos_notch::update_macos_hit_test(
+                                ns_win,
+                                bounds.x,
+                                bounds.y,
+                                bounds.width,
+                                bounds.height,
+                            );
+                        }
+                    }
+                    continue;
+                }
 
-                controller.set_ignore(&window, !inside);
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let Ok(cursor) = window.cursor_position() else {
+                        continue;
+                    };
+                    let Ok(win_pos) = window.outer_position() else {
+                        continue;
+                    };
+                    let scale = window
+                        .current_monitor()
+                        .ok()
+                        .flatten()
+                        .map(|m| m.scale_factor())
+                        .or_else(|| window.scale_factor().ok())
+                        .filter(|s| s.is_finite() && *s > 0.0)
+                        .unwrap_or(1.0);
+
+                    let rel_x = (cursor.x - win_pos.x as f64) / scale;
+                    let rel_y = (cursor.y - win_pos.y as f64) / scale;
+
+                    if !rel_x.is_finite() || !rel_y.is_finite() {
+                        continue;
+                    }
+
+                    let margin = 10.0;
+                    let inside = rel_x >= bounds.x - margin
+                        && rel_x <= bounds.x + bounds.width + margin
+                        && rel_y >= bounds.y - margin
+                        && rel_y <= bounds.y + bounds.height + margin;
+
+                    controller.set_ignore(&window, !inside);
+                }
             });
     }
 }
@@ -121,7 +141,7 @@ impl ClickThroughController {
 /// Configures OS-specific top-center overlay positioning, window flags, and notch geometry.
 pub fn configure_overlay_window(window: &WebviewWindow) -> NotchGeometry {
     let container_width: f64 = 640.0;
-    let container_height: f64 = 360.0;
+    let container_height: f64 = 460.0;
     let _ = window.set_size(LogicalSize::new(container_width, container_height));
 
     #[cfg(target_os = "macos")]
@@ -131,7 +151,12 @@ pub fn configure_overlay_window(window: &WebviewWindow) -> NotchGeometry {
         }
         let info = macos_notch::detect_primary_notch();
         let x = ((info.screen_width - container_width) / 2.0).max(0.0);
-        let y = if info.has_hardware_notch { 0.0 } else { 28.0 };
+        // Position cleanly below the hardware notch so nothing is hidden behind the camera.
+        let y = if info.has_hardware_notch {
+            info.safe_area_top + 6.0
+        } else {
+            28.0
+        };
         let _ = window.set_position(LogicalPosition::new(x, y));
 
         NotchGeometry {

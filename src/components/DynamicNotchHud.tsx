@@ -210,14 +210,29 @@ export function DynamicNotchHud() {
     };
 
     sendBounds();
+    const rafId = window.requestAnimationFrame(sendBounds);
     const observer = new ResizeObserver(sendBounds);
     observer.observe(el);
+    el.addEventListener("transitionend", sendBounds);
     window.addEventListener("resize", sendBounds);
     return () => {
+      window.cancelAnimationFrame(rafId);
       observer.disconnect();
+      el.removeEventListener("transitionend", sendBounds);
       window.removeEventListener("resize", sendBounds);
     };
-  }, [isExpanded, showTargetPicker, showSpokenPicker, showApiKeyModal]);
+  }, [
+    isExpanded,
+    isPinned,
+    showTargetPicker,
+    showSpokenPicker,
+    showApiKeyModal,
+    snapshot.currentTranscript,
+    snapshot.translatedTranscript,
+    ipcError,
+    voiceToast,
+    modelNotice,
+  ]);
 
   const handleMouseEnter = () => {
     if (hoverTimerRef.current) {
@@ -348,13 +363,15 @@ export function DynamicNotchHud() {
     }
   };
 
-  const canSwapLanguages =
-    snapshot.sourceLanguageCode !== "auto" && snapshot.targetLanguageCode !== "same";
+  const canSwapLanguages = snapshot.targetLanguageCode !== "same";
 
   const swapLanguages = async () => {
     if (!canSwapLanguages) return;
     const oldTargetBase = normalizeLocaleCode(snapshot.targetLanguageCode);
-    const oldSourceBase = normalizeLocaleCode(snapshot.sourceLanguageCode);
+    const oldSourceBase =
+      snapshot.sourceLanguageCode === "auto"
+        ? normalizeLocaleCode(snapshot.detectedLanguageCode ?? "en")
+        : normalizeLocaleCode(snapshot.sourceLanguageCode);
     const nextSpoken =
       SPOKEN_LANGUAGES.find((l) => normalizeLocaleCode(l.code) === oldTargetBase)?.code ??
       oldTargetBase;
@@ -386,7 +403,11 @@ export function DynamicNotchHud() {
         : "",
     ].filter(Boolean);
 
-    if (lines.length === 0) return;
+    if (lines.length === 0) {
+      setVoiceToast("No transcript yet to export");
+      window.setTimeout(() => setVoiceToast(null), 1600);
+      return;
+    }
     const blob = new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -400,7 +421,11 @@ export function DynamicNotchHud() {
     const text = hasValidTranslation
       ? snapshot.translatedTranscript
       : snapshot.currentTranscript;
-    if (!text) return;
+    if (!text) {
+      setVoiceToast("No transcript yet to copy");
+      window.setTimeout(() => setVoiceToast(null), 1600);
+      return;
+    }
     try {
       await navigator.clipboard.writeText(text);
       setCopiedFeedback(true);
@@ -424,7 +449,11 @@ export function DynamicNotchHud() {
     const text = hasValidTranslation
       ? snapshot.translatedTranscript
       : snapshot.currentTranscript;
-    if (!text) return;
+    if (!text) {
+      setVoiceToast("No transcript yet to speak");
+      window.setTimeout(() => setVoiceToast(null), 1600);
+      return;
+    }
 
     const voiceCode = hasValidTranslation
       ? normalizedTarget
@@ -499,6 +528,11 @@ export function DynamicNotchHud() {
         data-tauri-drag-region={geometry.isWaylandGnomeFallback ? true : undefined}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
+        onClick={() => {
+          if (!isExpanded) {
+            setIsPinned(true);
+          }
+        }}
       >
         {!isExpanded ? (
           <div className="collapsed-bar">
@@ -570,9 +604,14 @@ export function DynamicNotchHud() {
                 <button
                   type="button"
                   className={`chip-btn ${
-                    snapshot.engineMode === "localOnDevice" ? "selected" : ""
+                    snapshot.engineMode === "localOnDevice" && !showApiKeyModal
+                      ? "selected"
+                      : ""
                   }`}
-                  onClick={() => switchEngine("localOnDevice")}
+                  onClick={() => {
+                    setShowApiKeyModal(false);
+                    void switchEngine("localOnDevice");
+                  }}
                   title="Local / On-Device Whisper (Zero Network)"
                 >
                   LOCAL
@@ -580,7 +619,9 @@ export function DynamicNotchHud() {
                 <button
                   type="button"
                   className={`chip-btn ${
-                    snapshot.engineMode === "geminiLive" ? "selected" : ""
+                    snapshot.engineMode === "geminiLive" || showApiKeyModal
+                      ? "selected"
+                      : ""
                   }`}
                   onClick={() => switchEngine("geminiLive")}
                   title="Groq Whisper Live (Cloud)"

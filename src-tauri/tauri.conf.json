@@ -31,10 +31,7 @@
     "withGlobalTauri": false,
     "security": {
       "pattern": {
-        "use": "isolation",
-        "options": {
-          "dir": "../src-tauri/isolation"
-        }
+        "use": "brownfield"
       },
       "capabilities": ["default"],
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'none'; form-action 'none'; frame-src 'self' tauri: http://tauri.localhost https://tauri.localhost; connect-src ipc: http://ipc.localhost tauri: http://tauri.localhost https://tauri.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'self' tauri: http://tauri.localhost https://tauri.localhost",

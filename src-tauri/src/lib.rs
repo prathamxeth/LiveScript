@@ -98,14 +98,19 @@ pub fn clamp_pill_bounds(bounds: PillBounds) -> PillBounds {
     }
 }
 
-fn sync_tray(app: &AppHandle, pipeline: &PipelineManager) {
-    if let Some(tray) = app.tray_by_id("livescript-tray") {
-        if let Ok(menu) = tray::build_tray_menu(app, pipeline) {
-            let _ = tray.set_menu(Some(menu));
-        }
-    }
+fn sync_tray(app: &AppHandle, pipeline: &Arc<PipelineManager>) {
     let snap = pipeline.snapshot();
     let _ = app.emit("pipeline-state-changed", &snap);
+
+    let app_handle = app.clone();
+    let pipeline_clone = Arc::clone(pipeline);
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray) = app_handle.tray_by_id("livescript-tray") {
+            if let Ok(menu) = tray::build_tray_menu(&app_handle, &pipeline_clone) {
+                let _ = tray.set_menu(Some(menu));
+            }
+        }
+    });
 }
 
 #[tauri::command]

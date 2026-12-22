@@ -16,6 +16,13 @@ pub struct MacOSNotchInfo {
 extern "C" {
     fn livescript_detect_primary_notch() -> MacOSNotchInfo;
     fn livescript_configure_macos_overlay(ns_window_ptr: *mut c_void);
+    fn livescript_update_macos_hit_test(
+        ns_window_ptr: *mut c_void,
+        bx: f64,
+        by: f64,
+        bw: f64,
+        bh: f64,
+    );
 }
 
 pub fn detect_primary_notch() -> MacOSNotchInfo {
@@ -28,4 +35,18 @@ pub fn detect_primary_notch() -> MacOSNotchInfo {
 /// `ns_window_ptr` must be a valid non-null pointer to an `NSWindow` instance.
 pub unsafe fn configure_macos_overlay(ns_window_ptr: *mut c_void) {
     livescript_configure_macos_overlay(ns_window_ptr);
+}
+
+/// Performs native AppKit hit-testing on the main queue and toggles `ignoresMouseEvents`.
+///
+/// # Safety
+/// `ns_window_ptr` must be a valid non-null pointer to an `NSWindow` instance.
+pub unsafe fn update_macos_hit_test(
+    ns_window_ptr: *mut c_void,
+    bx: f64,
+    by: f64,
+    bw: f64,
+    bh: f64,
+) {
+    livescript_update_macos_hit_test(ns_window_ptr, bx, by, bw, bh);
 }

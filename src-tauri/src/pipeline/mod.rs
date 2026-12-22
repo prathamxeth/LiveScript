@@ -602,38 +602,53 @@ impl PipelineManager {
         if self.snapshot().engine_mode != EngineMode::GeminiLive {
             return;
         }
-        if let Some(res) = self
+        match self
             .gemini
             .dispatch_wav(wav, api_key, target_lang, seq)
             .await
         {
-            if let Some(cmd) = detect_voice_command(&res.original)
-                .or_else(|| detect_voice_command(&res.translation))
-            {
+            Some(res) => {
+                if let Some(cmd) = detect_voice_command(&res.original)
+                    .or_else(|| detect_voice_command(&res.translation))
                 {
-                    let mut guard = self.lock_state();
-                    Self::apply_voice_command(&mut guard, cmd);
+                    {
+                        let mut guard = self.lock_state();
+                        Self::apply_voice_command(&mut guard, cmd);
+                    }
+                    Self::emit_snapshot_via(
+                        &self.state,
+                        &self.app_handle,
+                        self.is_muted_for_playback.load(Ordering::Acquire),
+                    );
+                    Self::handle_quit_if_needed(cmd, &self.app_handle);
+                    return;
                 }
-                Self::emit_snapshot_via(
-                    &self.state,
-                    &self.app_handle,
-                    self.is_muted_for_playback.load(Ordering::Acquire),
-                );
-                Self::handle_quit_if_needed(cmd, &self.app_handle);
-                return;
+                let mut guard = self.lock_state();
+                if !guard.is_paused {
+                    if !res.original.is_empty() {
+                        guard.current_transcript = res.original;
+                    }
+                    if !res.lang_code.is_empty() {
+                        guard.detected_language_code = Some(res.lang_code);
+                    }
+                    if !res.language.is_empty() {
+                        guard.detected_language_name = Some(res.language);
+                    }
+                    guard.translated_transcript = res.translation;
+                }
             }
-            let mut guard = self.lock_state();
-            if !guard.is_paused {
-                if !res.original.is_empty() {
-                    guard.current_transcript = res.original;
+            None => {
+                if self.gemini.take_auth_failed() {
+                    let mut guard = self.lock_state();
+                    if guard.engine_mode == EngineMode::GeminiLive {
+                        guard.engine_mode = EngineMode::LocalOnDevice;
+                        guard.voice_command_feedback = Some(
+                            "Groq key unauthorized (401) — switched to Local Whisper".to_string(),
+                        );
+                        self.gemini.stop();
+                        Self::persist_locked(&guard);
+                    }
                 }
-                if !res.lang_code.is_empty() {
-                    guard.detected_language_code = Some(res.lang_code);
-                }
-                if !res.language.is_empty() {
-                    guard.detected_language_name = Some(res.language);
-                }
-                guard.translated_transcript = res.translation;
             }
         }
     }

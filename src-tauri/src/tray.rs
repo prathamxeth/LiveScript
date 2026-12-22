@@ -156,10 +156,12 @@ pub fn setup_tray(app: &AppHandle, pipeline: Arc<PipelineManager>) -> tauri::Res
     let menu = build_tray_menu(app, &pipeline)?;
     let mut builder = TrayIconBuilder::with_id("livescript-tray")
         .menu(&menu)
-        .tooltip("LiveScript — Dynamic Island Live Translation");
+        .tooltip("LiveScript — Dynamic Island Live Translation")
+        .icon(tauri::include_image!("icons/tray-icon.png"));
 
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_as_template(true);
     }
 
     let pipeline_for_events = Arc::clone(&pipeline);
