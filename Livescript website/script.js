@@ -191,6 +191,33 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // 4b. Touch Horizontal Swipe Navigation (Mobile / Tablet)
+  let touchStartX = 0;
+  let touchStartY = 0;
+  const stickyScreen = document.querySelector('.sticky-screen');
+  if (stickyScreen) {
+    stickyScreen.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }
+    }, { passive: true });
+
+    stickyScreen.addEventListener('touchend', (e) => {
+      if (e.changedTouches.length === 1) {
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          if (dx < 0 && currentSlideIndex < 3) {
+            navigateToSlide(currentSlideIndex + 1);
+          } else if (dx > 0 && currentSlideIndex > 0) {
+            navigateToSlide(currentSlideIndex - 1);
+          }
+        }
+      }
+    }, { passive: true });
+  }
+
   // 5. Interactive Pixel Cursor Follower (26x26 Grid)
   if (canvas && cursorPixel) {
     canvas.addEventListener('mouseenter', () => {
